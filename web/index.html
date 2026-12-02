@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.48';
+    window.APP_VERSION = '2.8.49';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -195,6 +195,41 @@
     .cap-warn-btns .capbtn:hover{background:#2dd4bf}
     .cap-warn-btns .cap-warn-danger{background:#7f1d1d;color:#fee2e2;border-color:#fca5a5}
     .cap-warn-btns .cap-warn-danger:hover{background:#991b1b}
+    /* Export Play: the playbook questions (gold + blue, like the team site) */
+    #panel-capture #cap-play-btn{width:100%;background:#EFAB28;color:#151D3B;border-color:#fcd34d;font-weight:800;letter-spacing:.02em}
+    #panel-capture #cap-play-btn:hover{background:#f6c04f;box-shadow:0 0 0 3px #EFAB2855}
+    .cap-play-card{width:min(680px,94vw)}
+    .cap-play-card .cap-help-head h3{color:#EFAB28;font-weight:800;letter-spacing:.02em}
+    .cp-file{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:10px 0 14px;padding:10px 14px;border-radius:10px;
+        background:#EFAB2818;border:1px solid #EFAB28}
+    .cp-file-k{font-size:.68rem;text-transform:uppercase;letter-spacing:.14em;color:#EFAB28;font-weight:700}
+    .cp-file-v{font:800 1.25rem ui-monospace,Consolas,monospace;color:#fff}
+    .cp-file-hub{flex-basis:100%;font-size:.78rem;color:#cbd5e1}
+    .cp-file-hub.warn{color:#fca5a5;font-weight:700}
+    .cp-l{display:block;margin:0 0 12px;font-size:.78rem;font-weight:700;color:#93c5fd;letter-spacing:.02em}
+    .cp-l b{color:#EFAB28}
+    .cp-l input,.cp-l textarea{display:block;width:100%;box-sizing:border-box;margin-top:5px;background:#1e293b;border:1px solid #446CE3;border-radius:8px;
+        color:#f1f5f9;padding:8px 10px;font:500 .86rem system-ui,sans-serif;resize:vertical}
+    .cp-l input:focus,.cp-l textarea:focus{outline:none;border-color:#EFAB28;box-shadow:0 0 0 2px #EFAB2840}
+    .cp-l .cp-bad{border-color:#f87171;box-shadow:0 0 0 2px #f8717140}
+    .cp-auto{display:block;margin-top:4px;font-weight:500;font-size:.74rem;color:#94a3b8}
+    .cp-pts,.cp-rel{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:5px;font-weight:500;color:#cbd5e1}
+    .cp-pts label{display:flex;flex-direction:column;gap:3px;font-size:.7rem;color:#94a3b8}
+    .cp-pts{flex-direction:column;align-items:flex-start;gap:6px}
+    .cp-pts label.cp-chk{flex-direction:row;align-items:center;gap:8px;font-size:.84rem;color:#e2e8f0;font-weight:600}
+    .cp-pts label.cp-chk input[type=checkbox]{width:18px;height:18px;margin:0;accent-color:#EFAB28}
+    .cp-pts label.cp-chk input[type=number]{width:56px}
+    .cp-pts label.cp-chk em{font-style:normal;font-size:.72rem;color:#EFAB28;font-weight:700}
+    .cp-pts .cp-total{align-self:flex-start;padding:0}
+    .cp-pts input,.cp-rel input{width:70px;margin:0;display:inline-block}
+    .cp-total{font-size:1rem;color:#f1f5f9;margin-left:6px;align-self:flex-end;padding-bottom:7px}
+    .cp-total b{color:#EFAB28;font-size:1.35rem}
+    .cp-bar{flex:1;min-width:90px;height:10px;border-radius:6px;background:#1e293b;border:1px solid #334155;overflow:hidden}
+    .cp-bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#446CE3,#EFAB28);transition:width .2s}
+    .cp-note{font-size:.76rem;color:#94a3b8;margin:4px 0 0}
+    .cp-note.err{color:#fca5a5;font-weight:700}
+    .cap-warn-btns .cp-go{background:#EFAB28;color:#151D3B;border-color:#fcd34d;font-weight:800}
+    .cap-warn-btns .cp-go:hover{background:#f6c04f}
 
     /* ---- bottom tab bar (DIAG / SETTINGS / PIT) + the sheets that rise above it ---- */
     #bottombar{position:fixed;bottom:0;left:50%;transform:translateX(-50%);z-index:14;display:flex;gap:6px}
@@ -1283,6 +1318,10 @@
         </div>
       </div>
 
+      <div class="cap-group">
+        <button id="cap-play-btn" class="capbtn" title="Make a playbook page for this auto: where it starts, what it does, points, reliability and the file to pick on the Driver Hub.">🏈 Export Play</button>
+      </div>
+
       <div id="cap-list"></div>
     </div>
     <div id="tab-capture" class="edgetab captab" data-panel="capture">CAPTURE</div>
@@ -1355,6 +1394,16 @@
         <div class="cap-note">Not allowed: a block in the middle of a generated statement (e.g. inside a
            <code>pathBuilder()</code> chain), a block inside another block, or a BEGIN without its END. The top of every
            captured file explains all of this too.</div>
+
+        <h4>7 · 🏈 Export Play (playbook page)</h4>
+        <p>Load or capture an auto, then click <b>Export Play</b>. Answer the questions: the play's name, exactly where the
+           robot starts, what it does step by step, the most points it can score, how often it works, and notes for your
+           alliance partners. You get a one-page playbook sheet (landscape) showing the <b>file to pick on the Driver Hub</b>
+           in big letters, a top-down map of the path with numbered stops, START and END, and all your answers. It opens in a
+           new tab and downloads as <code>&lt;Name&gt;_play.html</code>; click <b>Print / Save as PDF</b> on it for your binder.</p>
+        <p>Your answers are saved <b>inside the Java file</b> in a <code>// CAP:PLAY-BEGIN</code> … <code>// CAP:PLAY-END</code>
+           block, so they travel with the auto and come back next time. Change them with Export Play, not by hand. If the path
+           in the Capture tab isn't saved yet, Export Play saves it first, so the page always matches what the robot runs.</p>
       </div>
     </div>
   </div>
@@ -1371,6 +1420,55 @@
         <button class="capbtn" data-choice="cancel">Cancel</button>
         <button class="capbtn" data-choice="saveas">Save as new name…</button>
         <button class="capbtn cap-warn-danger" data-choice="overwrite">Save anyway</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- EXPORT PLAY: the playbook questions. Answers are saved in the auto's Java file (CAP:PLAY block). -->
+  <div id="cap-play" class="cap-help-overlay" hidden>
+    <div class="cap-help-card cap-play-card">
+      <div class="cap-help-head">
+        <h3>🏈 Export Play</h3>
+        <button class="cap-help-x" data-play="cancel" aria-label="Cancel">✕</button>
+      </div>
+      <div class="cap-help-body">
+        <div class="cp-file">
+          <span class="cp-file-k">Driver Hub file</span>
+          <span class="cp-file-v" id="cp-file"></span>
+          <span class="cp-file-hub" id="cp-hub"></span>
+        </div>
+        <label class="cp-l">Play name <b>*</b>
+          <input id="cp-title" maxlength="60" placeholder="Something partners will remember, e.g. Far-side 3 + park"></label>
+        <label class="cp-l">Exactly where does the robot start? <b>*</b>
+          <textarea id="cp-start" rows="2" maxlength="400" placeholder="So a stranger could place it: which wall, which tile, which way it faces, what lines up with what."></textarea>
+          <span class="cp-auto" id="cp-startpose"></span></label>
+        <label class="cp-l">What does it do? Step by step <b>*</b>
+          <textarea id="cp-does" rows="5" maxlength="1200" placeholder="1. Shoot the 3 preloads into the near cell&#10;2. Drive to the flower and grab 3 more&#10;3. Come back, shoot them, park in the loading zone&#10;(Say where it shoots - the sim can't know that.)"></textarea></label>
+        <div class="cp-l">Max points it scores in AUTO <b>*</b>
+          <div class="cp-pts">
+            <label class="cp-chk"><input id="cp-p-leave" type="checkbox"> Leaves its starting spot <em>3 pts</em></label>
+            <label class="cp-chk">Tips the hive <input id="cp-p-tips" type="number" min="0" max="9" step="1"> times <em>20 pts each</em></label>
+            <label class="cp-chk"><input id="cp-p-pollen" type="number" min="0" max="40" step="1"> POLLEN in our hive when AUTO ends <em>2 pts each</em></label>
+            <label class="cp-chk"><input id="cp-p-park" type="checkbox"> Parks in the LOADING ZONE when AUTO ends <em>5 pts</em></label>
+            <span class="cp-total">= <b id="cp-p-total">0</b> pts</span>
+          </div>
+          <span class="cp-auto">A hive tips when its raised cell gets heavy enough (NECTAR counts more than POLLEN), so say in "What does it do?" how many POLLEN it shoots and into which cell.</span></div>
+        <div class="cp-l">How reliable is it?
+          <div class="cp-rel">
+            <input id="cp-r-scored" type="number" min="0" max="999" step="1"> <span>runs scored, out of</span>
+            <input id="cp-r-runs" type="number" min="0" max="999" step="1"> <span>runs tried</span>
+            <span class="cp-bar"><i id="cp-r-bar"></i></span><b id="cp-r-pct"></b>
+          </div></div>
+        <label class="cp-l">Notes for alliance partners
+          <textarea id="cp-partners" rows="2" maxlength="600" placeholder="Where we drive, when we cross the field, what we need you to stay away from."></textarea></label>
+        <label class="cp-l">Made by
+          <input id="cp-author" maxlength="60" placeholder="First names or initials only"></label>
+        <p class="cp-note" id="cp-msg">Your answers are saved inside the Java file, so they travel with the auto (and come back next time).</p>
+      </div>
+      <div class="cap-warn-btns">
+        <button class="capbtn" data-play="cancel">Cancel</button>
+        <button class="capbtn" data-play="save">Save answers</button>
+        <button class="capbtn cp-go" data-play="export">Save &amp; make the page ▸</button>
       </div>
     </div>
   </div>
@@ -7139,6 +7237,66 @@
       // ---- student code blocks: kept across GUI saves, anywhere outside a generated statement ----
       const STUDENT_BEGIN = /^\s*\/\/\s*STUDENT-CODE-BEGIN\b/, STUDENT_END = /^\s*\/\/\s*STUDENT-CODE-END\b/;
       const CAP_ACTION_RE = /\/\/ CAP:ACTION seq=\d+ button=/, CAP_ACTION_END_RE = /\/\/ CAP:ACTION-END seq=\d+/;
+
+      // ---- the playbook answers (Export Play), kept in the Java file as a CAP:PLAY block under the CAP:FILE line ----
+      // One "// key: value" line each; a multi-line answer repeats its key. Regenerated on every save from meta.play.
+      const PLAY_TEXT = ['title', 'start', 'does', 'partners', 'author'];
+      const PLAY_NUM = ['points.leave', 'points.tips', 'points.pollen', 'points.park', 'reliability.scored', 'reliability.runs'];
+      const PLAY_YESNO = ['points.leave', 'points.park'];   // checkboxes: "1" or absent
+      // BIOBUZZ AUTO scoring: leaving the start spot 3, each HIVE tip 20, each POLLEN in our HIVE when AUTO ends 2 (the
+      // sim's per-piece hive value), parked in the LOADING ZONE when AUTO ends 5.
+      const PTS = { leave: 3, tip: 20, pollen: 2, park: 5 };
+      const playPoints = pl => {
+        const leave = Number(playNum(pl['points.leave'])) > 0, park = Number(playNum(pl['points.park'])) > 0;
+        const tips = Number(playNum(pl['points.tips'])) || 0, pollen = Number(playNum(pl['points.pollen'])) || 0;
+        return { leave, park, tips, pollen, total: (leave ? PTS.leave : 0) + tips * PTS.tip + pollen * PTS.pollen + (park ? PTS.park : 0) };
+      };
+      const playTotal = pl => playPoints(pl).total;
+      const PLAY_KEYS = PLAY_TEXT.concat(PLAY_NUM);
+      // student text must never be able to fake a marker (CAP:..., STUDENT-CODE) or break out of a comment line
+      const playClean = s => String(s == null ? '' : s).replace(/\r/g, '').replace(/[\u0000-\u0009\u000b-\u001f\u2028\u2029]/g, ' ')
+        .replace(/CAP\s*:/gi, 'CAP -').replace(/STUDENT-CODE/gi, 'STUDENT CODE');
+      const playNum = v => { const n = Math.round(Number(v)); return Number.isFinite(n) && n >= 0 && String(v).trim() !== '' ? String(Math.min(n, 999)) : ''; };
+      function cleanPlay(play) {
+        if (!play) return null;
+        const out = {};
+        for (const k of PLAY_TEXT) { const v = playClean(play[k]).split('\n').map(l => l.trimEnd()).join('\n').trim(); if (v) out[k] = v; }
+        for (const k of PLAY_NUM) { let v = playNum(play[k]); if (v && PLAY_YESNO.includes(k)) v = Number(v) > 0 ? '1' : ''; if (v) out[k] = v; }
+        return Object.keys(out).length ? out : null;
+      }
+      function playBlockLines(play) {
+        play = cleanPlay(play);
+        if (!play) return [];
+        const out = ['// CAP:PLAY-BEGIN  -- written by the Capture tab\'s "Export Play" button. Change it there, not by hand.'];
+        for (const k of PLAY_KEYS) if (play[k] != null) for (const line of play[k].split('\n')) out.push(('// ' + k + ': ' + line).trimEnd());
+        out.push('// CAP:PLAY-END');
+        return out;
+      }
+      function parsePlay(source) {
+        const m = source.replace(/\r\n?/g, '\n').match(/^[ \t]*\/\/ CAP:PLAY-BEGIN[^\n]*\n([\s\S]*?)^[ \t]*\/\/ CAP:PLAY-END\b/m);
+        if (!m) return null;
+        const acc = {};
+        for (const line of m[1].split('\n')) {
+          const kv = line.match(/^\s*\/\/ ([a-z]+(?:\.[a-z]+)?):(?: (.*))?$/);
+          if (!kv || !PLAY_KEYS.includes(kv[1])) continue;
+          (acc[kv[1]] = acc[kv[1]] || []).push(kv[2] || '');
+        }
+        const play = {};
+        for (const k in acc) play[k] = acc[k].join('\n');
+        return cleanPlay(play);
+      }
+      // swap (or add) the CAP:PLAY block in a captured file without touching anything else
+      function setPlayBlock(source, play) {
+        const lines = source.replace(/\r\n?/g, '\n').split('\n');
+        const b = lines.findIndex(l => /^\s*\/\/ CAP:PLAY-BEGIN/.test(l));
+        if (b >= 0) {
+          const e = lines.findIndex((l, i) => i > b && /^\s*\/\/ CAP:PLAY-END\b/.test(l));
+          if (e > b) lines.splice(b, e - b + 1);
+        }
+        const f = lines.findIndex(l => /^\s*\/\/ CAP:FILE version=\d/.test(l));
+        lines.splice(f + 1, 0, ...playBlockLines(play));
+        return lines.join('\n');
+      }
       const GEN_IMPORTS = [
         'import com.pedropathing.follower.Follower;',
         'import com.pedropathing.follower.FollowerConstants;',
@@ -7194,6 +7352,7 @@
         push('package org.firstinspires.ftc.teamcode;');
         push('');
         push('// CAP:FILE version=3');
+        for (const l of playBlockLines(opts.play)) push(l);
         for (const imp of GEN_IMPORTS) push(imp);
         for (const imp of (opts.extraImports || [])) push(imp);
         push('');
@@ -7484,7 +7643,7 @@
         // Imports come from outside the student blocks (a block keeps its own), any form: static, commented, indented.
         const extraImports = [...new Set(kept.filter(l => /^\s*import\s/.test(l)).map(l => l.trim()))].filter(s => !GEN_IMPORTS.includes(s));
         const oldGen = generateJavaLines(old.meta.className || opts.className, old.entries,
-          { autoAim: old.meta.autoAim, speed: old.meta.speed, constants: old.meta.constants, extraImports });
+          { autoAim: old.meta.autoAim, speed: old.meta.speed, constants: old.meta.constants, extraImports, play: old.meta.play });
         const oldKeys = lineKeys(oldGen);
         const A = [], Ai = [], B = [], Bi = [];
         kept.forEach((s, i) => { if (s.trim()) { A.push(normLine(s)); Ai.push(i); } });
@@ -7536,7 +7695,8 @@
           return chain;
         });
         const newGen = generateJavaLines(opts.className, newEntries,
-          { autoAim: opts.autoAim, speed: opts.speed, constants: old.meta.constants, extraImports });
+          { autoAim: opts.autoAim, speed: opts.speed, constants: old.meta.constants, extraImports,
+            play: 'play' in opts ? opts.play : old.meta.play });   // the playbook answers ride along with every save
         const keyIdx = new Map();
         lineKeys(newGen).forEach((k, i) => { if (k) keyIdx.set(k, i); });
         const classLine = newGen.secs.indexOf('class') + 1;
@@ -7556,11 +7716,18 @@
 
       // ---- save-time questions: Cancel / Save as new name / Save anyway ----
       const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      function askCapWarn(title, html) {
+      const CAP_WARN_BTNS = '<button class="capbtn" data-choice="cancel">Cancel</button>'
+        + '<button class="capbtn" data-choice="saveas">Save as new name…</button>'
+        + '<button class="capbtn cap-warn-danger" data-choice="overwrite">Save anyway</button>';
+      // buttons (optional): [{ choice, label, cls }] -- default is Cancel / Save as / Save anyway
+      function askCapWarn(title, html, buttons) {
         const ov = document.getElementById('cap-warn');
         if (!ov) return Promise.resolve(confirm(title) ? 'overwrite' : 'cancel');
         document.getElementById('cap-warn-title').textContent = title;
         document.getElementById('cap-warn-body').innerHTML = html;
+        ov.querySelector('.cap-warn-btns').innerHTML = buttons
+          ? buttons.map(b => '<button class="capbtn ' + (b.cls || '') + '" data-choice="' + b.choice + '">' + escHtml(b.label) + '</button>').join('')
+          : CAP_WARN_BTNS;
         ov.hidden = false;
         return new Promise(resolve => {
           const onClick = e => {
@@ -7586,10 +7753,11 @@
         if (/^[0-9]/.test(n)) n = '_' + n;
         return n;
       };
-      async function exportCapturedAuto() {
+      async function exportCapturedAuto(o) {
+        const quiet = !!(o && o.quiet === true);
         const waypoints = entries.filter(isWaypoint);
-        if (waypoints.length < 2) { alert('Capture at least two waypoints (the start plus one pose) before exporting.'); return; }
-        const p = curPkg(); if (!p) return;
+        if (waypoints.length < 2) { alert('Capture at least two waypoints (the start plus one pose) before exporting.'); return false; }
+        const p = curPkg(); if (!p) return false;
 
         const nameInput = document.getElementById('cap-name');
         let name = cleanClassName(nameInput && nameInput.value) || 'CapturedAuto';
@@ -7637,11 +7805,11 @@
           if (html) {
             const choice = await askCapWarn(captured && result.ok && (result.lost.length || result.changed.length || result.moved.length)
               ? 'Save would change your code' : 'Save "' + name + '.java"?', html);
-            if (choice === 'cancel') return;
+            if (choice === 'cancel') return false;
             if (choice === 'saveas') {
               const newName = cleanClassName(prompt('Save the capture as a new file (the current one is left unchanged). New name:', name + '_v2'));
-              if (!newName) return;
-              if (p.files[newName + '.java']) { alert('"' + newName + '.java" already exists. Pick a different name.'); return; }
+              if (!newName) return false;
+              if (p.files[newName + '.java']) { alert('"' + newName + '.java" already exists. Pick a different name.'); return false; }
               name = newName;
               if (nameInput) nameInput.value = name;
               result = build(name, captured ? existing : null);
@@ -7656,10 +7824,11 @@
         saveStore();
         renderAll();
         refreshCapLoadOptions();
-        alert('Saved "' + name + '.java" to package "' + store.current + '".');
+        if (!quiet) alert('Saved "' + name + '.java" to package "' + store.current + '".');
+        return true;
       }
       const exportBtn = document.getElementById('cap-export');
-      if (exportBtn) exportBtn.addEventListener('click', exportCapturedAuto);
+      if (exportBtn) exportBtn.addEventListener('click', () => exportCapturedAuto());
 
       // ---- re-import: parse a previously generated file's CAP: markers back into live entries ----
       // Fails CLOSED (returns {ok:false, reason}) rather than guessing, whenever the file's shape
@@ -7731,6 +7900,7 @@
           speed: cleanSpeed((source.match(/\bprivate static final double SPEED\s*=\s*([\d.]+)\s*;/) || [])[1]),
           autoAim: /\bnew AutoAim\(\)/.test(source),
           constants: constants ? constants[0].split('\n') : null,
+          play: parsePlay(source),
         };
         return { ok: true, entries: newEntries, nextId: idc, meta };
       }
@@ -7786,6 +7956,391 @@
         const nameInput = document.getElementById('cap-name');
         if (nameInput) nameInput.value = fname.replace(/\.java$/, '');
       });
+
+      // =================================================================================================
+      // ---- Export Play: a one-page playbook sheet (HTML; print -> Save as PDF) for one captured auto ----
+      // The answers live in the auto's Java file (CAP:PLAY block), so they travel with the code to GitHub
+      // and come back next time. The page is built from the SAVED file, so it always matches what the robot runs.
+      // =================================================================================================
+      const cpEl = id => document.getElementById(id);
+      const degOf = h => { let d = h * 180 / Math.PI; if (d <= -180) d += 360; if (d > 180) d -= 360; return d; };
+      // a capture's shape as the file stores it (x/y to 0.01 in, heading to 0.1 deg, speeds, buttons):
+      // equal means the saved file already holds exactly what the Capture tab shows
+      function captureSignature(list, defSpeed) {
+        return JSON.stringify([cleanSpeed(defSpeed) || SPEED_DEFAULT, list.map(e => {
+          if (e.type === 'action') return ['a', e.action];
+          const f = toFtc(e.sx, e.sz, e.yaw), h = degOf(f.heading).toFixed(1);
+          return [e.type, f.x.toFixed(2), f.y.toFixed(2), h === '-180.0' ? '180.0' : h, e.type === 'pose' ? (cleanSpeed(e.speed) || 0) : 0];
+        })]);
+      }
+      function captureIsSaved(p, name) {
+        const src = p.files[name + '.java'];
+        if (typeof src !== 'string' || !/CAP:FILE version=\d/.test(src)) return false;
+        const r = parseCapturedJava(src);
+        return r.ok && captureSignature(r.entries, r.meta.speed) === captureSignature(entries, capDefaultSpeed());
+      }
+      // what the drivers actually pick on the Driver Hub: the @Autonomous name (falls back to the class name)
+      function hubInfo(src, cls) {
+        const m = src.match(/@Autonomous\s*\(([^)]*)\)/);
+        const name = m && (m[1].match(/\bname\s*=\s*"([^"]*)"/) || [])[1];
+        const group = m && (m[1].match(/\bgroup\s*=\s*"([^"]*)"/) || [])[1];
+        return { hub: name || cls, group: group || '', differs: !!name && name !== cls };
+      }
+
+      const PLAY_INPUTS = { title: 'cp-title', start: 'cp-start', does: 'cp-does', partners: 'cp-partners', author: 'cp-author',
+        'points.leave': 'cp-p-leave', 'points.tips': 'cp-p-tips', 'points.pollen': 'cp-p-pollen', 'points.park': 'cp-p-park',
+        'reliability.scored': 'cp-r-scored', 'reliability.runs': 'cp-r-runs' };
+      const inVal = el => el.type === 'checkbox' ? (el.checked ? '1' : '') : el.value;
+      function playDialog(prefill, info) {
+        const ov = cpEl('cap-play');
+        cpEl('cp-file').textContent = info.file;
+        const hubEl = cpEl('cp-hub');
+        hubEl.textContent = info.differs
+          ? '⚠ Careful: on the Driver Hub it is listed as "' + info.hub + '", not "' + info.file.replace(/\.java$/, '') + '"'
+          : 'On the Driver Hub: Autonomous ▸ ' + (info.group ? info.group + ' ▸ ' : '') + info.hub;
+        hubEl.classList.toggle('warn', info.differs);
+        cpEl('cp-startpose').textContent = info.start
+          ? 'From the capture: x ' + info.start.x.toFixed(1) + ' in, y ' + info.start.y.toFixed(1) + ' in, facing ' + degOf(info.start.heading).toFixed(0)
+            + '° (inches from the field center, seen from your drivers). Your words are what the drive team will read.'
+          : '';
+        for (const k in PLAY_INPUTS) { const el = cpEl(PLAY_INPUTS[k]); if (el.type === 'checkbox') el.checked = prefill[k] === '1'; else el.value = prefill[k] || ''; el.classList.remove('cp-bad'); }
+        const msg = cpEl('cp-msg'), msg0 = 'Your answers are saved inside the Java file, so they travel with the auto (and come back next time).';
+        msg.textContent = msg0; msg.classList.remove('err');
+        const read = () => { const o = {}; for (const k in PLAY_INPUTS) o[k] = inVal(cpEl(PLAY_INPUTS[k])); return o; };
+        const live = () => {
+          const pl = read();
+          cpEl('cp-p-total').textContent = playTotal(pl);
+          const s = Number(playNum(pl['reliability.scored'])), n = Number(playNum(pl['reliability.runs']));
+          const pct = n > 0 && s <= n ? Math.round(100 * s / n) : null;
+          cpEl('cp-r-bar').style.width = (pct == null ? 0 : pct) + '%';
+          cpEl('cp-r-pct').textContent = pct == null ? '' : pct + '%';
+        };
+        live();
+        ov.hidden = false;
+        setTimeout(() => cpEl('cp-title').focus(), 0);
+        return new Promise(resolve => {
+          const done = choice => {
+            ov.hidden = true;
+            ov.removeEventListener('click', onClick); ov.removeEventListener('input', live); ov.removeEventListener('change', live); document.removeEventListener('keydown', onKey);
+            resolve({ choice, play: read() });
+          };
+          const fail = (ids, text) => {
+            for (const id of ids) cpEl(id).classList.add('cp-bad');
+            msg.textContent = text; msg.classList.add('err');
+            cpEl(ids[0]).focus();
+          };
+          function onClick(e) {
+            const btn = e.target.closest('[data-play]');
+            if (!btn) return;   // clicking outside the card does NOT close it (no lost typing)
+            const choice = btn.dataset.play;
+            for (const id of Object.values(PLAY_INPUTS)) cpEl(id).classList.remove('cp-bad');
+            const pl = read();
+            const s = playNum(pl['reliability.scored']), n = playNum(pl['reliability.runs']);
+            if (choice !== 'cancel' && s && n && Number(s) > Number(n)) return fail(['cp-r-scored', 'cp-r-runs'], 'Runs scored can\'t be more than runs tried.');
+            if (choice === 'export') {
+              const missing = ['title', 'start', 'does'].filter(k => !playClean(pl[k]).trim()).map(k => PLAY_INPUTS[k]);
+              if (playTotal(pl) <= 0) missing.push('cp-p-tips');
+              if (missing.length) return fail(missing, 'Fill in the boxes marked * first: the page needs a name, where it starts, what it does and its points.');
+            }
+            done(choice);
+          }
+          function onKey(e) { if (e.key === 'Escape') done('cancel'); }
+        ov.addEventListener('click', onClick); ov.addEventListener('input', live); ov.addEventListener('change', live); document.addEventListener('keydown', onKey);
+        });
+      }
+
+      async function imgDataUrl(url) {
+        try {
+          const b = await (await fetch(url)).blob();
+          return await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.onerror = () => r(''); fr.readAsDataURL(b); });
+        } catch (e) { return ''; }
+      }
+      const speedCss = s => 'hsl(' + Math.round(120 * Math.min(1, Math.max(0, (s - 0.1) / 0.9))) + ',100%,50%)';   // same scale as the 3D path
+
+      // the top-down field (seen from your drivers, field inches) with the path, numbered stops, START robot and END
+      function drawPlayField(wps, legSpeeds) {
+        const W = 1200, M = 74, cv = document.createElement('canvas'); cv.width = cv.height = W;
+        const g = cv.getContext('2d');
+        const IN = IN_PER_M, HALF_IN = (typeof FIELD_IN === 'number' ? FIELD_IN * IN : 141.17) / 2;
+        const S = (W - 2 * M) / (2 * HALF_IN), C = W / 2;
+        const P = (x, y) => [C + x * S, C - y * S];
+        const simRect = r => ({ x0: r[0] * IN, x1: r[1] * IN, y0: -r[3] * IN, y1: -r[2] * IN });   // sim [x0,x1,z0,z1] m -> field in
+        const fillRect = (r, fill, stroke, lw) => { const [a, b] = P(r.x0, r.y1), w = (r.x1 - r.x0) * S, h = (r.y1 - r.y0) * S;
+          if (fill) { g.fillStyle = fill; g.fillRect(a, b, w, h); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = lw || 2; g.strokeRect(a, b, w, h); } };
+        const label = (t, x, y, col, size, align) => { g.fillStyle = col; g.font = '800 ' + (size || 20) + 'px "Segoe UI",system-ui,sans-serif';
+          g.textAlign = align || 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y); };
+        const OURS = '#ef4444', THEIRS = '#446CE3';
+
+        // background + the two alliance walls (ours at the bottom = where your drivers stand)
+        const bg = g.createLinearGradient(0, 0, W, W); bg.addColorStop(0, '#26355f'); bg.addColorStop(1, '#0d1330');
+        g.fillStyle = bg; g.fillRect(0, 0, W, W);
+        { const [, yb] = P(0, -HALF_IN), [, yt] = P(0, HALF_IN);
+          g.fillStyle = OURS + '33'; g.fillRect(M, yb, W - 2 * M, M - 10);
+          g.fillStyle = THEIRS + '33'; g.fillRect(M, 10, W - 2 * M, yt - 10);
+          label('▼  YOUR DRIVERS STAND HERE  ▼', C, yb + (M - 10) / 2, '#fecaca', 22);
+          label('OTHER ALLIANCE', C, 10 + (yt - 10) / 2, '#c7d2fe', 20); }
+        // tiles
+        const tile = 2 * HALF_IN / 6;
+        for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) {
+          const [a, b] = P(-HALF_IN + i * tile, HALF_IN - j * tile);
+          g.fillStyle = (i + j) % 2 ? '#2a3350' : '#323c5c'; g.fillRect(a, b, tile * S, tile * S);
+        }
+        g.strokeStyle = '#46527a'; g.lineWidth = 1.5;
+        for (let i = 1; i < 6; i++) { const [a] = P(-HALF_IN + i * tile, 0), [, b] = P(0, -HALF_IN + i * tile);
+          g.beginPath(); g.moveTo(a, M); g.lineTo(a, W - M); g.stroke(); g.beginPath(); g.moveTo(M, b); g.lineTo(W - M, b); g.stroke(); }
+        g.strokeStyle = '#cbd5e1'; g.lineWidth = 5; g.strokeRect(M, M, W - 2 * M, W - 2 * M);
+
+        // loading zones + gardens (from the CAD tape)
+        try {
+          for (const [al, col] of [['red', OURS], ['blue', THEIRS]]) {
+            const lz = simRect(ZONES.lz[al]); fillRect(lz, col + '30', col, 4);
+            const [lx, ly] = P((lz.x0 + lz.x1) / 2, (lz.y0 + lz.y1) / 2);
+            g.save(); g.translate(lx, ly); if (Math.abs(lz.x1 - lz.x0) < Math.abs(lz.y1 - lz.y0)) g.rotate(-Math.PI / 2);
+            label('LOADING ZONE', 0, 0, '#ffffff', 15); g.restore();
+            const gd = simRect(ZONES.garden[al]); fillRect(gd, col, null);
+            const [gx, gy] = P((gd.x0 + gd.x1) / 2, (gd.y0 + gd.y1) / 2);
+            label('GARDEN', gx, gy + (gd.y0 < 0 ? -18 : 18), col === OURS ? '#fecaca' : '#c7d2fe', 15);
+          }
+        } catch (e) {}
+        // the hive: a shared frame with our hive's two cells on our side, theirs on theirs
+        try {
+          const hx = HIVE_CTC / 2 * IN, fw = HIVE_FRAME_W / 2 * IN, fd = HIVE_FRAME_D / 2 * IN;
+          const cw = CELL_D / 2 * IN, cl = CELL_W / 2 * IN, cg = CELL_GAP / 2 * IN;
+          g.save(); g.setLineDash([10, 8]); fillRect({ x0: -fd, x1: fd, y0: -fw, y1: fw }, '#0b1022aa', '#94a3b8', 2); g.restore();
+          for (const [yc, col, name] of [[-hx, OURS, 'YOUR HIVE'], [hx, THEIRS, 'THEIR HIVE']]) {
+            for (const xc of [-cg, cg]) fillRect({ x0: xc - cw, x1: xc + cw, y0: yc - cl, y1: yc + cl }, col + '55', col, 3);
+            const [lx, ly] = P(0, yc); label(name, lx, ly, '#ffffff', 17);
+          }
+        } catch (e) {}
+        // flowers on the four walls
+        try {
+          for (const f of FLOWER_MOUNTS) {
+            const [fx, fy] = P(f.x * IN, -f.z * IN);
+            g.fillStyle = '#facc15';
+            for (let k = 0; k < 6; k++) { const a = k * Math.PI / 3; g.beginPath(); g.arc(fx + Math.cos(a) * 11, fy + Math.sin(a) * 11, 8, 0, Math.PI * 2); g.fill(); }
+            g.fillStyle = '#92400e'; g.beginPath(); g.arc(fx, fy, 8, 0, Math.PI * 2); g.fill();
+          }
+        } catch (e) {}
+
+        const robot = (w, fill, stroke, dash) => {   // an 18 in robot at waypoint w, front edge in gold
+          const [x, y] = P(w.x, w.y), r = 9 * S;
+          g.save(); g.translate(x, y); g.rotate(-w.h);
+          g.setLineDash(dash || []);
+          if (fill) { g.fillStyle = fill; g.fillRect(-r, -r, 2 * r, 2 * r); }
+          g.strokeStyle = stroke; g.lineWidth = 4; g.strokeRect(-r, -r, 2 * r, 2 * r);
+          g.setLineDash([]); g.strokeStyle = '#EFAB28'; g.lineWidth = 9; g.beginPath(); g.moveTo(r, -r + 6); g.lineTo(r, r - 6); g.stroke();
+          g.restore();
+        };
+        const pill = (t, x, y, bgc, fg) => {
+          g.font = '900 24px "Segoe UI",system-ui,sans-serif'; const w = g.measureText(t).width + 26;
+          g.fillStyle = '#000000aa'; g.beginPath(); g.roundRect(x - w / 2 + 3, y - 17 + 3, w, 34, 17); g.fill();
+          g.fillStyle = bgc; g.beginPath(); g.roundRect(x - w / 2, y - 17, w, 34, 17); g.fill();
+          label(t, x, y + 1, fg, 24);
+        };
+
+        // START robot, then the path (legs coloured by speed, outlined so they read on any tile), then the stops
+        robot(wps[0], '#38bdf855', '#38bdf8');
+        const last = wps[wps.length - 1];
+        if (wps.length > 1) robot(last, null, '#EFAB28', [12, 9]);
+        for (let i = 0; i + 1 < wps.length; i++) {
+          const [ax, ay] = P(wps[i].x, wps[i].y), [bx, by] = P(wps[i + 1].x, wps[i + 1].y);
+          g.lineCap = 'round';
+          g.strokeStyle = '#0b1022'; g.lineWidth = 17; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+          g.strokeStyle = speedCss(legSpeeds[i]); g.lineWidth = 10; g.beginPath(); g.moveTo(ax, ay); g.lineTo(bx, by); g.stroke();
+          const len = Math.hypot(bx - ax, by - ay);
+          if (len > 70) {   // a chevron showing which way the robot drives this leg
+            const t = 0.5, mx = ax + (bx - ax) * t, my = ay + (by - ay) * t, a = Math.atan2(by - ay, bx - ax);
+            g.save(); g.translate(mx, my); g.rotate(a);
+            g.fillStyle = '#0b1022'; g.beginPath(); g.moveTo(15, 0); g.lineTo(-11, -13); g.lineTo(-11, 13); g.closePath(); g.fill();
+            g.fillStyle = '#ffffff'; g.beginPath(); g.moveTo(11, 0); g.lineTo(-7, -8); g.lineTo(-7, 8); g.closePath(); g.fill();
+            g.restore();
+          }
+        }
+        for (let i = 1; i < wps.length; i++) {
+          const w = wps[i], [x, y] = P(w.x, w.y);
+          g.strokeStyle = '#EFAB28'; g.lineWidth = 6; g.lineCap = 'round';   // which way the robot faces at this stop
+          g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(w.h) * 44, y - Math.sin(w.h) * 44); g.stroke();
+          g.fillStyle = '#0b1022'; g.beginPath(); g.arc(x, y, 24, 0, Math.PI * 2); g.fill();
+          g.fillStyle = '#ffffff'; g.beginPath(); g.arc(x, y, 20, 0, Math.PI * 2); g.fill();
+          label(String(i), x, y + 1, '#151D3B', 24);
+        }
+        { const [sx, sy] = P(wps[0].x, wps[0].y); pill('START', sx, sy + (sy > C ? -9 * S - 30 : 9 * S + 30), '#38bdf8', '#082033'); }
+        if (wps.length > 1) { const [ex, ey] = P(last.x, last.y); pill('🏁 END', ex, ey + (ey > C ? -9 * S - 30 : 9 * S + 30), '#EFAB28', '#151D3B'); }
+        return cv.toDataURL('image/png');
+      }
+
+      async function buildPlayPage(src, play, info) {
+        const parsed = parseCapturedJava(src);
+        const defSpeed = cleanSpeed(parsed.meta.speed) || SPEED_DEFAULT;
+        const init = parsed.entries.find(e => e.type === 'init');
+        const poses = parsed.entries.filter(e => e.type === 'pose');
+        const wps = (init ? [init, ...poses] : poses).map(e => { const f = toFtc(e.sx, e.sz, e.yaw); return { x: f.x, y: f.y, h: f.heading, speed: e.speed }; });
+        const legSpeeds = wps.slice(1).map(w => cleanSpeed(w.speed) || defSpeed);
+        let pathIn = 0;
+        for (let i = 0; i + 1 < wps.length; i++) pathIn += Math.hypot(wps[i + 1].x - wps[i].x, wps[i + 1].y - wps[i].y);
+        const field = drawPlayField(wps, legSpeeds);
+        const logo = await imgDataUrl('assets/36563_lockup.png');
+
+        const e = escHtml, cls = info.file.replace(/\.java$/, '');
+        const lines = s => (s || '').split('\n').filter(l => l.trim());
+        const pp = playPoints(play), total = pp.total;
+        const parts = [pp.leave && ['Leaves the start', PTS.leave], pp.tips > 0 && ['Hive tip' + (pp.tips > 1 ? 's ×' + pp.tips : ''), pp.tips * PTS.tip],
+          pp.pollen > 0 && ['Pollen in the hive ×' + pp.pollen, pp.pollen * PTS.pollen],
+          pp.park && ['Parks in the loading zone', PTS.park]].filter(Boolean);
+        const sc = Number(playNum(play['reliability.scored'])), rn = Number(playNum(play['reliability.runs']));
+        const pct = rn > 0 && sc <= rn ? Math.round(100 * sc / rn) : null;
+        const st = wps[0], ev = wps[wps.length - 1];
+        const speedsUsed = [...new Set(legSpeeds)].sort((a, b) => b - a);
+        const today = new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+        const hubPath = 'Autonomous ▸ ' + (info.group ? info.group + ' ▸ ' : '') + info.hub;
+
+        return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${e(play.title || cls)} · ${e(cls)} · 36563 Playbook</title>
+<style>
+@page{size:letter landscape;margin:0}
+*{box-sizing:border-box}
+:root{--gold:#EFAB28;--paper:#F4F4EE;--blue:#446CE3;--navy:#162F65;--ink:#151D3B;--ink2:#10162E;--muted:rgba(244,244,238,.7);--line:rgba(244,244,238,.14);
+  --display:"League Gothic","Bahnschrift Condensed",Bahnschrift,"Oswald","Arial Narrow",Impact,sans-serif;--body:"Helvetica Neue",Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,"Cascadia Code",Consolas,Menlo,monospace;--cut:14px;
+  --chamfer:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut))}
+html,body{margin:0;background:#070b1a;color:var(--paper);font-family:var(--body);-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;justify-content:center;padding:10px;background:#070b1aee;font-size:14px;color:var(--muted)}
+.bar button{font:800 14px var(--body);background:var(--gold);color:var(--ink);border:0;padding:9px 18px;cursor:pointer;clip-path:var(--chamfer);--cut:8px}
+.bar button:hover{background:var(--blue);color:var(--paper)}
+.sheet{width:11in;height:8.5in;margin:12px auto 40px;background:radial-gradient(120% 90% at 100% 0,#1d2a55 0,var(--ink) 55%,var(--ink2) 100%);
+  padding:.3in .36in .26in;display:grid;grid-template-rows:auto auto 1fr auto;gap:.13in;overflow:hidden;box-shadow:0 20px 60px #000c;position:relative}
+.sheet:before{content:"";position:absolute;left:0;top:0;bottom:0;width:.09in;background:linear-gradient(var(--gold),var(--blue))}
+header{display:grid;grid-template-columns:auto 1fr auto;gap:.22in;align-items:center}
+header img{height:.92in;width:auto;display:block}
+.kick{font:700 11px/1 var(--body);letter-spacing:.28em;color:var(--gold);text-transform:uppercase}
+h1{margin:.06in 0 0;font:400 .66in/.9 var(--display);font-stretch:condensed;font-weight:700;letter-spacing:.01em;text-transform:uppercase;color:var(--paper)}
+.pts{text-align:center;background:var(--gold);color:var(--ink);padding:.08in .2in .06in;clip-path:var(--chamfer)}
+.pts b{display:block;font:700 .62in/.9 var(--display);font-stretch:condensed}
+.pts span{font:800 10px/1 var(--body);letter-spacing:.22em}
+.file{display:grid;grid-template-columns:auto 1fr auto;gap:.18in;align-items:center;background:linear-gradient(90deg,rgba(239,171,40,.2),rgba(239,171,40,.06));
+  border:2px solid var(--gold);padding:.08in .2in;clip-path:var(--chamfer);--cut:12px}
+.file .k{font:800 10px/1.25 var(--body);letter-spacing:.22em;color:var(--gold);text-transform:uppercase}
+.file .v{font:800 .34in/1 var(--mono);color:#fff;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.file .hub{font:600 13px/1.3 var(--body);color:var(--paper);text-align:right}
+.file .hub em{display:block;font-style:normal;color:var(--muted);font-size:11px}
+.file .hub.warn{color:#fca5a5}
+main{display:grid;grid-template-columns:5.4in 1fr;gap:.24in;min-height:0}
+figure{margin:0;padding:6px;background:linear-gradient(160deg,#26355f,#0d1330);clip-path:var(--chamfer);align-self:start}
+figure img{display:block;width:100%;height:auto}
+.info{display:flex;flex-direction:column;gap:.1in;min-height:0;overflow:hidden;font-size:var(--fs,13.5px);line-height:1.38}
+.card{background:rgba(244,244,238,.05);border-left:4px solid var(--gold);padding:.07in .14in .08in}
+.card:nth-child(even){border-left-color:var(--blue)}
+.n{font:700 10px/1 var(--body);letter-spacing:.26em;color:var(--gold)}
+.card:nth-child(even) .n{color:#8fa8f5}
+.card h3{margin:.03in 0 .04in;font:700 22px/1 var(--display);font-stretch:condensed;letter-spacing:.03em;text-transform:uppercase}
+.card p{margin:0 0 .03in}
+.pose{font:600 .85em var(--mono);color:var(--muted)}
+.steps{margin:0;padding:0;list-style:none}
+.steps li{margin:0 0 .03in;padding-left:.16in;position:relative}
+.steps li:before{content:"";position:absolute;left:0;top:.55em;width:7px;height:7px;background:var(--gold);transform:rotate(45deg)}
+.ptrow{display:flex;flex-wrap:wrap;gap:.08in}
+.ptrow span{background:rgba(68,108,227,.25);border:1px solid rgba(143,168,245,.5);padding:2px 9px;font-weight:700}
+.ptrow span b{color:var(--gold)}
+.rel{display:flex;align-items:center;gap:.12in}
+.rel .meter{flex:1;height:14px;background:rgba(244,244,238,.12);overflow:hidden;clip-path:var(--chamfer);--cut:5px}
+.rel .meter i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--gold))}
+.rel b{font:700 30px/1 var(--display);font-stretch:condensed;color:var(--gold)}
+.muted{color:var(--muted)}
+footer{display:flex;flex-wrap:wrap;align-items:center;gap:4px 18px;font-size:11px;color:var(--muted);border-top:1px solid var(--line);padding-top:.07in}
+footer b{color:var(--paper)}
+.legend{display:inline-flex;align-items:center;gap:6px}
+.legend i{display:inline-block;width:90px;height:8px;background:linear-gradient(90deg,hsl(0,100%,50%),hsl(60,100%,50%),hsl(120,100%,50%))}
+.sp{margin-left:auto}
+@media print{html,body{background:var(--ink)}.bar{display:none}.sheet{margin:0;box-shadow:none}}
+</style></head>
+<body>
+<div class="bar"><button onclick="window.print()">🖨 Print / Save as PDF</button><span>Landscape · turn on “Background graphics” in the print options</span></div>
+<div class="sheet">
+  <header>
+    ${logo ? `<img src="${logo}" alt="Prime Symmetry 36563">` : '<div class="kick">PRIME SYMMETRY 36563</div>'}
+    <div><div class="kick">Auto Playbook · FTC 36563 Prime Symmetry</div><h1>${e(play.title || cls)}</h1></div>
+    <div class="pts"><b>${total}</b><span>AUTO PTS</span></div>
+  </header>
+  <div class="file">
+    <div class="k">Pick this<br>on the<br>Driver Hub</div>
+    <div class="v">${e(info.hub)}</div>
+    <div class="hub${info.differs ? ' warn' : ''}">${e(hubPath)}<em>file: ${e(info.file)}${info.differs ? ' · ⚠ the Driver Hub name differs from the file name' : ''}</em></div>
+  </div>
+  <main>
+    <figure><img src="${field}" alt="Top-down field: the robot's path from START to END"></figure>
+    <div class="info" id="info">
+      <section class="card"><div class="n">01 · START</div><h3>Where it starts</h3>
+        ${lines(play.start).map(l => `<p>${e(l)}</p>`).join('') || '<p class="muted">Not described.</p>'}
+        <p class="pose">x ${st.x.toFixed(1)} in · y ${st.y.toFixed(1)} in · facing ${degOf(st.h).toFixed(0)}° (from field center, your drivers' view)</p></section>
+      <section class="card"><div class="n">02 · THE PLAY</div><h3>What it does</h3>
+        <ul class="steps">${lines(play.does).map(l => `<li>${e(l.replace(/^\s*(\d+[.)]|[-•*])\s*/, ''))}</li>`).join('')}</ul>
+        <p class="pose">Ends at stop ${wps.length - 1}: x ${ev.x.toFixed(1)} · y ${ev.y.toFixed(1)} · facing ${degOf(ev.h).toFixed(0)}°</p></section>
+      <section class="card"><div class="n">03 · POINTS</div><h3>Up to ${total} points in auto</h3>
+        <div class="ptrow">${parts.map(([n, v]) => `<span>${e(n)} <b>${v}</b></span>`).join('') || '<span class="muted">No breakdown</span>'}</div></section>
+      <section class="card"><div class="n">04 · RELIABILITY</div><h3>How often it scores</h3>
+        ${pct != null ? `<div class="rel"><b>${pct}%</b><div class="meter"><i style="width:${pct}%"></i></div><span>${sc} of ${rn} runs</span></div>` : '<p class="muted">Not tested yet.</p>'}</section>
+      ${lines(play.partners).length ? `<section class="card"><div class="n">05 · ALLIANCE PARTNERS</div><h3>Good to know</h3>${lines(play.partners).map(l => `<p>${e(l)}</p>`).join('')}</section>` : ''}
+    </div>
+  </main>
+  <footer>
+    <span><b>${wps.length - 1}</b> stops</span><span><b>${(pathIn / 12).toFixed(1)}</b> ft of driving</span>
+    <span class="legend">speed <b>${speedsUsed.map(s => s.toFixed(2).replace(/0$/, '')).join(' / ')}</b> slow<i></i>fast</span>
+    <span>Same spots on <b>red or blue</b>: set up from your own drivers' side</span>
+    ${play.author ? `<span>Made by <b>${e(play.author)}</b></span>` : ''}
+    <span class="sp">${e(today)} · Impulse 3D Sim v${e(window.APP_VERSION || '')} · package ${e(store.current || '')}</span>
+  </footer>
+</div>
+<script>
+// shrink the right-hand text a little at a time until it fits on the one page
+(function(){var el=document.getElementById('info'),fs=13.5;while(el.scrollHeight>el.clientHeight+1&&fs>8){fs-=0.25;el.style.setProperty('--fs',fs+'px');}})();
+<\/script>
+</body></html>`;
+      }
+
+      async function exportPlay() {
+        if (typeof writeActive === 'function') { try { writeActive(); } catch (e) {} }   // keep any typing in the code editor
+        if (entries.filter(isWaypoint).length < 2) { alert('Capture an auto (or pick one and press Load Capture) first, then Export Play.'); return; }
+        const p = curPkg(); if (!p) return;
+        const nameInput = cpEl('cap-name');
+        let name = cleanClassName(nameInput && nameInput.value) || 'CapturedAuto';
+        // the page must match the file the robot runs, so the capture has to be saved first
+        if (!captureIsSaved(p, name)) {
+          const exists = typeof p.files[name + '.java'] === 'string';
+          const choice = await askCapWarn('Save the auto first?',
+            '<p>The playbook page has to match the file your robot runs, so <code>' + escHtml(name) + '.java</code> needs to be saved first '
+            + (exists ? '(the path in the Capture tab is different from the one in the file).' : '(it hasn\'t been saved yet).') + '</p>'
+            + '<p><b>Save &amp; continue</b> does exactly what the Save Capture button does.</p>',
+            [{ choice: 'cancel', label: 'Cancel' }, { choice: 'save', label: 'Save & continue', cls: 'cp-go' }]);
+          if (choice !== 'save') return;
+          if (!await exportCapturedAuto({ quiet: true })) return;
+          name = cleanClassName(nameInput && nameInput.value) || name;
+          if (!captureIsSaved(p, name)) { alert('"' + name + '.java" still doesn\'t match the Capture tab, so no page was made. Save Capture, then try Export Play again.'); return; }
+        }
+        const fname = name + '.java', src = p.files[fname];
+        const parsed = parseCapturedJava(src);
+        if (!parsed.ok) { alert('Can\'t read "' + fname + '":\n\n' + parsed.reason); return; }
+        const init = parsed.entries.find(e => e.type === 'init');
+        const info = Object.assign({ file: fname, start: init ? toFtc(init.sx, init.sz, init.yaw) : null }, hubInfo(src, parsed.meta.className || name));
+
+        const res = await playDialog(parsed.meta.play || {}, info);
+        if (res.choice === 'cancel') return;
+        const play = cleanPlay(res.play) || {};
+        p.files[fname] = setPlayBlock(src, play);
+        saveStore(); renderAll();
+        if (res.choice !== 'export') { alert('Saved your answers in "' + fname + '".'); return; }
+
+        const preview = window.open('', '_blank');   // opened right away so a pop-up blocker still counts it as your click
+        const html = await buildPlayPage(p.files[fname], play, info);
+        const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+        const a = document.createElement('a'); a.href = url; a.download = name + '_play.html';
+        document.body.appendChild(a); a.click(); a.remove();
+        if (preview) preview.location.href = url;
+        setTimeout(() => URL.revokeObjectURL(url), 120000);
+      }
+      const playBtn = cpEl('cap-play-btn');
+      if (playBtn) playBtn.addEventListener('click', () => { exportPlay().catch(err => alert('Export Play failed: ' + (err && err.message || err))); });
     })();
 
 

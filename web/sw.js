@@ -36,6 +36,7 @@ const PRECACHE = [
   './assets/turret_with_base.stl',
   './assets/flower.glb',
   './assets/36563_logo.png',
+  './assets/36563_lockup.png',
   './assets/6328_logo.png',
   './assets/impulse_3dsim_splash.png',
   // WiFi bridge helper — precached so the robot laptop (often offline) can still download it.
