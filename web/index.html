@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.49';
+    window.APP_VERSION = '2.8.50';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -158,6 +158,12 @@
     #panel-capture #cap-list{font-size:.75rem;color:#9fb3d1;max-height:180px;overflow:auto;margin:4px 0 2px}
     #panel-capture #cap-list .cap-row{padding:1px 4px;border-radius:5px;cursor:pointer}
     #panel-capture #cap-list .cap-row.cap-sel{background:#164e63aa;box-shadow:inset 0 0 0 1px #38bdf8}   /* selected in the field */
+    #panel-capture #cap-list .cap-del{float:right;width:18px;height:18px;margin:1px 0 0 4px;padding:0;line-height:16px;border-radius:50%;
+        border:1px solid #475569;background:#1e293b;color:#94a3b8;font:700 12px/16px system-ui,sans-serif;cursor:pointer}
+    #panel-capture #cap-list .cap-del:hover{background:#7f1d1d;border-color:#f87171;color:#fee2e2}
+    #panel-capture #cap-undo{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;color:#fca5a5;margin:4px 0}
+    #panel-capture #cap-undo[hidden]{display:none}
+    #panel-capture #cap-undo .capbtn{padding:3px 10px;font-size:.72rem}
     /* Help sits top-right, same button styling as the rest */
     #panel-capture .cap-help-row{display:flex;justify-content:center;margin-bottom:10px}
     #panel-capture #cap-help-btn{padding:5px 14px}
@@ -1322,6 +1328,7 @@
         <button id="cap-play-btn" class="capbtn" title="Make a playbook page for this auto: where it starts, what it does, points, reliability and the file to pick on the Driver Hub.">🏈 Export Play</button>
       </div>
 
+      <div id="cap-undo" hidden><span></span> <button type="button" id="cap-undo-btn" class="capbtn">Undo</button></div>
       <div id="cap-list"></div>
     </div>
     <div id="tab-capture" class="edgetab captab" data-panel="capture">CAPTURE</div>
@@ -1345,6 +1352,12 @@
            To <b>add a pose in the middle</b> of the path, click the <b>＋</b> in the middle of a leg (or click and drag it
            to place the new pose). It gets that leg's speed and a heading halfway between its neighbours. Clicking a pose
            in the field highlights its row in the list, and clicking a row highlights the pose.</p>
+        <p>To <b>delete</b> a pose or a button press, click the <b>×</b> at the end of its row, or select it and press
+           <kbd>Delete</kbd>. The path closes up around it: the leg into the next pose uses that pose's speed, and button
+           presses that were next to a deleted pose move to the pose before it. Deleting the only pose between two button
+           presses makes those presses happen back to back. The Start can't be deleted. <kbd>Ctrl</kbd>+<kbd>Z</kbd> (or
+           <b>Undo</b>) puts the last deleted item back. If a deleted button press had your code in it, you're asked first,
+           and Save lists that code as removed.</p>
 
         <h4>2 · Mark actions</h4>
         <p>Press <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>4</kbd> (or controller <kbd>A</kbd>/<kbd>B</kbd>/<kbd>X</kbd>/<kbd>Y</kbd>)
@@ -6940,6 +6953,7 @@
         if (!a || !b || !pathCurve) return null;
         const p = pathCurve.getPoint(t);
         const entry = { id: nextId++, uid: newUid(), type: 'pose', sx: p.x, sz: p.z, yaw: wrapRad(a.yaw + wrapRad(b.yaw - a.yaw) / 2) };
+        forgetUndo();
         if (b.speed != null) entry.speed = b.speed;
         entries.splice(entries.indexOf(b), 0, entry);   // right before b: after any button press that ends a's chain
         createPoseVisual(entry);
@@ -6992,6 +7006,7 @@
 
       function clearAll() {
         entries = []; nextId = 1; selectedId = null;
+        lastDelete = null; showUndo('');
         loadedFrom = null; loadedSpeed = null;   // a fresh capture is no longer "the file we loaded"
         for (const rec of poseObjs.values()) {
           capGroup.remove(rec.mesh); capGroup.remove(rec.rotArrowA); capGroup.remove(rec.rotArrowB);
@@ -7003,6 +7018,7 @@
       }
 
       function recordPose() {
+        forgetUndo();
         const r = currentRobotPose();
         const entry = { id: nextId++, uid: newUid(), type: 'pose', sx: r.sx, sz: r.sz, yaw: r.yaw };
         entries.push(entry);
@@ -7011,6 +7027,7 @@
         renderCapList();
       }
       function recordAction(label) {
+        forgetUndo();
         let anchorId = null;
         for (let i = entries.length - 1; i >= 0; i--) if (entries[i].type === 'pose') { anchorId = entries[i].id; break; }
         entries.push({ id: nextId++, uid: newUid(), type: 'action', action: label, anchorId, code: null });
@@ -7119,6 +7136,7 @@
 
       // ---- list UI: editable x/y/h per pose, synced both ways with the 3D markers ----
       const inputStyle = 'width:50px;background:#0b1220;color:#e2e8f0;border:1px solid #334155;border-radius:3px';
+      const delBtn = title => ' <button type="button" class="cap-del" title="' + title + ' (Delete key; Ctrl+Z undoes)" aria-label="' + title + '">×</button>';
       function renderCapList() {
         const el = document.getElementById('cap-list'); if (!el) return;
         let html = '', poseIndex = 0;
@@ -7136,17 +7154,71 @@
               + f.x.toFixed(1) + '" style="' + inputStyle + '"> y=<input class="cap-y" type="number" step="0.5" value="' + f.y.toFixed(1)
               + '" style="' + inputStyle + '"> h=<input class="cap-h" type="number" step="1" value="' + (f.heading * 180 / Math.PI).toFixed(0)
               + '" style="' + inputStyle + '">° spd=<input class="cap-s" type="number" min="0.05" max="1" step="0.05" placeholder="' + speedLit(capDefaultSpeed()) + '" title="Speed (max power, 0.05-1.0) of the leg arriving at this pose. Grey = the Default speed; type a number to give this leg its own, clear it to go back to the default." value="'
-              + (e.speed != null ? speedLit(e.speed) : '') + '" style="' + inputStyle + ';width:44px"></div>';
+              + (e.speed != null ? speedLit(e.speed) : '') + '" style="' + inputStyle + ';width:44px">' + delBtn('Delete pose ' + poseIndex) + '</div>';
           } else {
-            html += '<div class="cap-row" data-id="' + e.id + '" style="margin:3px 0;color:#fbbf6a">— button ' + e.action + ' —</div>';
+            html += '<div class="cap-row" data-id="' + e.id + '" style="margin:3px 0;color:#fbbf6a">— button ' + e.action + ' —' + delBtn('Delete button ' + e.action + ' press') + '</div>';
           }
         }
         el.innerHTML = html || '<span style="opacity:.6">no captures yet</span>';
         applySelection(false);
       }
       const capListEl = document.getElementById('cap-list');
+      // ---- delete a pose / button press (× in its row, or the Delete key on the selection); one-level undo ----
+      let lastDelete = null;   // { removed, index, reanchored } -- enough to put it back
+      function showUndo(text) {
+        const u = document.getElementById('cap-undo'); if (!u) return;
+        u.hidden = !text;
+        if (text) u.querySelector('span').textContent = text;
+      }
+      // undo is only safe while the list order is unchanged: any insert/record drops it
+      function forgetUndo() { if (lastDelete) { lastDelete = null; showUndo(''); } }
+      function deleteCapEntry(id) {
+        const r = removeCapEntry(entries, id); if (!r) return;
+        const label = r.removed.type === 'pose'
+          ? 'pose ' + (entries.filter(e => e.type === 'pose').indexOf(r.removed) + 1)
+          : 'button ' + r.removed.action + ' press';
+        if (r.removed.type === 'action' && r.removed.code && r.removed.code !== actionPlaceholder(r.removed.action).join('\n')
+            && !confirm('This button press has your code in it:\n\n' + r.removed.code.trim().slice(0, 400)
+              + '\n\nDelete it anyway? (Ctrl+Z puts it back. If you Save after deleting, Save will list this code as removed.)')) return;
+        const rec = poseObjs.get(id);
+        if (rec) {
+          capGroup.remove(rec.mesh); capGroup.remove(rec.rotArrowA); capGroup.remove(rec.rotArrowB);
+          capGroup.remove(rec.rotArc); rec.rotArc.geometry.dispose(); poseObjs.delete(id);
+        }
+        entries = r.list;
+        lastDelete = { removed: r.removed, index: r.index, reanchored: r.reanchored };
+        if (selectedId === id) selectedId = null;
+        rebuildPath(); renderCapList();
+        showUndo('Deleted ' + label + '.');
+      }
+      function undoDelete() {
+        const d = lastDelete; if (!d) return;
+        lastDelete = null;
+        entries.splice(Math.min(d.index, entries.length), 0, d.removed);
+        entries = entries.map(e => d.reanchored.includes(e.id) ? Object.assign({}, e, { anchorId: d.removed.id }) : e);
+        if (isWaypoint(d.removed)) createPoseVisual(d.removed);
+        rebuildPath(); renderCapList(); selectEntry(d.removed.id, true);
+        showUndo('');
+      }
+      const typingIn = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || (t.closest && t.closest('.cm-editor')));
+      window.addEventListener('keydown', e => {
+        if (typingIn(e.target)) return;
+        const overlayOpen = [...document.querySelectorAll('.cap-help-overlay')].some(o => !o.hidden);
+        const panel = document.getElementById('panel-capture');
+        if (overlayOpen || !(panel && panel.classList.contains('open'))) return;
+        if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId != null && entries.some(x => x.id === selectedId && x.type !== 'init')) {
+          e.preventDefault(); deleteCapEntry(selectedId);
+        } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && lastDelete) {
+          e.preventDefault(); undoDelete();
+        }
+      });
+      if (capListEl) capListEl.addEventListener('click', e => {
+        const b = e.target.closest('.cap-del'); if (!b) return;
+        const row = b.closest('.cap-row'); if (row && row.dataset.id) deleteCapEntry(parseInt(row.dataset.id, 10));
+      });
+      { const ub = document.getElementById('cap-undo-btn'); if (ub) ub.addEventListener('click', undoDelete); }
       // clicking (or tabbing into) a row selects that pose/action in the field
-      const selectFromRow = e => { const row = e.target.closest('.cap-row'); if (row && row.dataset.id) selectEntry(parseInt(row.dataset.id, 10), false); };
+      const selectFromRow = e => { if (e.target.closest('.cap-del')) return; const row = e.target.closest('.cap-row'); if (row && row.dataset.id) selectEntry(parseInt(row.dataset.id, 10), false); };
       if (capListEl) { capListEl.addEventListener('click', selectFromRow); capListEl.addEventListener('focusin', selectFromRow); }
       if (capListEl) capListEl.addEventListener('change', e => {
         const row = e.target.closest('.cap-row'); if (!row || !row.dataset.id) return;
@@ -7220,6 +7292,24 @@
           }
         }
         return segments;
+      }
+
+      // ---- delete one pose or button press from a capture list (pure: returns a new list, input untouched) ----
+      // The chains are re-derived from the list on every redraw and save (segmentEntries), so the path simply
+      // closes up around a deleted pose. Button presses that were drawn beside a deleted pose move to the
+      // previous waypoint (or the start). The Start pose can't be deleted. Returns null if id isn't deletable.
+      function removeCapEntry(list, id) {
+        const i = list.findIndex(e => e.id === id);
+        if (i < 0 || list[i].type === 'init') return null;
+        const gone = list[i];
+        let prevWp = null;
+        for (let j = i - 1; j >= 0; j--) if (isWaypoint(list[j])) { prevWp = list[j].id; break; }
+        const reanchored = [];
+        const out = list.filter((e, j) => j !== i).map(e => {
+          if (gone.type === 'pose' && e.type === 'action' && e.anchorId === id) { reanchored.push(e.id); return Object.assign({}, e, { anchorId: prevWp }); }
+          return e;
+        });
+        return { list: out, removed: gone, index: i, reanchored };
       }
 
       // ---- speed: one default (SPEED) plus an optional per-pose speed for the leg that ARRIVES at that pose ----
@@ -7915,6 +8005,7 @@
         entries = newEntries;
         nextId = newNextId;
         selectedId = null;
+        lastDelete = null; showUndo('');
         for (const e of entries) if (isWaypoint(e)) createPoseVisual(e);
         rebuildPath();
         renderCapList();
