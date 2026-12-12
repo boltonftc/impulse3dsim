@@ -43,6 +43,26 @@
       "explain": "remove() reads the note and throws it away. Restart TeleOp later in practice and it won't trust a position from a robot that may have been carried somewhere else."
     },
     {
+      "q": "Why does TeleOp call readLivePose() BEFORE new Robot(hardwareMap)?",
+      "correct": "Building the robot zeroes the Pinpoint",
+      "wrong": [
+        "The blackboard is erased by new Robot()",
+        "readLivePose() only works with no motors",
+        "The Pinpoint is switched off until START"
+      ],
+      "explain": "Localization's constructor resets the Pinpoint to (0, 0). Read it first, while it still remembers where auto left the robot, coasting included."
+    },
+    {
+      "q": "At START, the Pinpoint's reading and auto's note are 2 feet apart. Which pose does TeleOp use?",
+      "correct": "Auto's note: something reset the Pinpoint",
+      "wrong": [
+        "The Pinpoint's, because it is always right",
+        "Neither: the robot drives itself back to HOME",
+        "The halfway point between the two of them"
+      ],
+      "explain": "They normally agree within an inch or two. More than 8 inches (or 10 degrees) apart means the Pinpoint was reset in between, so the note is the better guess. Still wrong? Park at HOME and hold RB."
+    },
+    {
       "q": "Why does TeleOp wait until after START to call setPose()?",
       "correct": "The Pinpoint is still calibrating, and could erase it",
       "wrong": [

@@ -181,6 +181,22 @@ public class Localization implements Subsystem {
     public boolean isPoseKnown() {
         return poseKnown;
     }
+
+    /*
+     * Where does the Pinpoint think it is RIGHT NOW? Returns { x inches, y inches, heading degrees },
+     * or null if there's no Pinpoint. It only READS -- nothing is changed. Call it in TeleOp BEFORE
+     * new Robot(): building the robot zeroes the Pinpoint. (static: it works before any Localization exists.)
+     */
+    public static double[] readLivePose(HardwareMap hardwareMap) {
+        try {
+            GoBildaPinpointDriver pp = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+            pp.update();
+            Pose2D pose = pp.getPosition();
+            return new double[] { pose.getX(DistanceUnit.INCH), pose.getY(DistanceUnit.INCH), pose.getHeading(AngleUnit.DEGREES) };
+        } catch (IllegalArgumentException e) {
+            return null;   // no "pinpoint" in the configuration
+        }
+    }
     // @end(16b_auto_to_teleop)
 
     /** True if a real Pinpoint was found. Lets telemetry warn you if it is missing. */

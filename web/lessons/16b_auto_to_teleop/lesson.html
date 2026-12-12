@@ -26,8 +26,8 @@ when it's lost. Every robot needs this, turret or not.</p>
   <div class="blk-head">Already did the Auto-Aim lesson?</div>
   <p>Its reward used to include all of this code, so your package may already have it. Look in
   <code>Localization.java</code> for <code>setPose</code> and <code>isPoseKnown</code>. If they're there, read along but
-  don't type them in again (Java won't allow the same method twice). Just check Step 5 and Step 6 against your
-  code.</p>
+  don't type them in again (Java won't allow the same method twice). Add <code>readLivePose</code> if it's missing, then
+  check Steps 3 to 7 against your code.</p>
 </div>
 
 <div class="blk blk-key">
@@ -35,8 +35,8 @@ when it's lost. Every robot needs this, turret or not.</p>
   <table>
     <tr><th>Piece</th><th>What it does</th><th>Where</th></tr>
     <tr><td>1. Leave a note</td><td>Auto writes its position on the <strong>blackboard</strong> every loop</td><td><code>SimpleAuto.java</code></td></tr>
-    <tr><td>2. A place to put it</td><td><code>setPose()</code>, HOME, and &ldquo;do we know where we are?&rdquo;</td><td><code>Localization.java</code></td></tr>
-    <tr><td>3. Read the note</td><td>TeleOp picks up the position right after START</td><td><code>MecanumDrive.java</code></td></tr>
+    <tr><td>2. A place to put it</td><td><code>setPose()</code>, HOME, &ldquo;do we know where we are?&rdquo;, and a way to read the Pinpoint without changing it</td><td><code>Localization.java</code></td></tr>
+    <tr><td>3. Read the note</td><td>TeleOp reads the note and the Pinpoint during INIT, and puts the position back at START</td><td><code>MecanumDrive.java</code></td></tr>
     <tr><td>4. Don't guess</td><td>Show on telemetry whether we know where we are</td><td><code>MecanumDrive.java</code></td></tr>
     <tr><td>5. HOME reset</td><td>Lost? Park at HOME and hold RB</td><td><code>MecanumDrive.java</code></td></tr>
     <tr><td>6. Trust the Pinpoint</td><td>Field-centric uses the field heading, so it stays right after auto</td><td><code>MecanumDrive.java</code></td></tr>
@@ -85,7 +85,11 @@ from then on every reading is in real field inches.</p>
 <code>true</code> the moment somebody tells us where we are. And we add <strong>HOME</strong>, a spot you can find by
 feel; section 5 explains it.</p>
 
-<h3>Step 2 &mdash; Add HOME, <code>setPose()</code>, and <code>isPoseKnown()</code></h3>
+<p>Last, <code>readLivePose()</code> asks the Pinpoint where it is <em>right now</em> without changing anything.
+Section 3 explains why TeleOp needs that. It's <code>static</code>, so TeleOp can call it before the robot (and its
+<code>Localization</code>) has even been built.</p>
+
+<h3>Step 2 &mdash; Add HOME, <code>setPose()</code>, <code>isPoseKnown()</code>, and <code>readLivePose()</code></h3>
 
 <p>Add these below <code>getDistanceFromStartInches()</code>, still inside the class:</p>
 
@@ -123,6 +127,22 @@ feel; section 5 explains it.</p>
     /** True once we know where we are on the field (from auto, or a HOME reset). */
     public boolean isPoseKnown() {
         return poseKnown;
+    }
+
+    /*
+     * Where does the Pinpoint think it is RIGHT NOW? Returns { x inches, y inches, heading degrees },
+     * or null if there's no Pinpoint. It only READS -- nothing is changed. Call it in TeleOp BEFORE
+     * new Robot(): building the robot zeroes the Pinpoint. (static: it works before any Localization exists.)
+     */
+    public static double[] readLivePose(HardwareMap hardwareMap) {
+        try {
+            GoBildaPinpointDriver pp = hardwareMap.get(GoBildaPinpointDriver.class, "pinpoint");
+            pp.update();
+            Pose2D pose = pp.getPosition();
+            return new double[] { pose.getX(DistanceUnit.INCH), pose.getY(DistanceUnit.INCH), pose.getHeading(AngleUnit.DEGREES) };
+        } catch (IllegalArgumentException e) {
+            return null;   // no "pinpoint" in the configuration
+        }
     }</code></pre>
 </div>
 
@@ -130,8 +150,23 @@ feel; section 5 explains it.</p>
 
 <h2>3. TeleOp reads the note</h2>
 
-<p>Right after START, TeleOp looks for the note. If it's there, it hands the position to <code>setPose()</code>, and
-the robot knows exactly where it is from the very first second of TeleOp.</p>
+<p>Here's a secret: the Pinpoint is a little computer of its own, and it stays powered between auto and TeleOp. It
+<strong>never stopped counting</strong>. Even after auto's last note, it counted the few inches the robot coasted
+when auto stopped. So the Pinpoint itself knows best where the robot is&hellip; until TeleOp's INIT builds the robot,
+and <code>Localization</code>'s constructor zeroes it.</p>
+
+<p>So TeleOp does this in two parts:</p>
+<ol>
+  <li><strong>During INIT, before <code>new Robot()</code>:</strong> pick up auto's note, and ask the Pinpoint where it
+  is with <code>readLivePose()</code>, while it still remembers.</li>
+  <li><strong>Right after START:</strong> hand that position back to <code>setPose()</code>. The robot knows exactly
+  where it is from the very first second of TeleOp.</li>
+</ol>
+
+<p>Which one do we hand back, the note or the Pinpoint's reading? Normally they agree to within an inch or two, and
+the Pinpoint's is better, because it includes the coasting. But if something reset the Pinpoint in between (another
+OpMode ran, say), its reading is junk. So we check: if the two agree within <strong>8 inches</strong> and
+<strong>10&deg;</strong>, trust the Pinpoint. Otherwise, use the note.</p>
 
 <ul>
   <li>TeleOp uses <code>remove</code>, which reads the note <strong>and throws it away</strong>. If you stop and restart
@@ -139,8 +174,10 @@ the robot knows exactly where it is from the very first second of TeleOp.</p>
   <li>The note is an <code>Object</code>, so we check it really is a <code>double[]</code> before using it
   (<code>instanceof</code>). No note at all? Then <code>fromAuto</code> is <code>null</code>, the check fails, and we
   simply skip it.</li>
+  <li>Headings wrap around: 179&deg; and &minus;179&deg; are only 2&deg; apart. <code>Math.IEEEremainder(diff, 360)</code>
+  turns any difference into one between &minus;180&deg; and 180&deg;, so the check gets that right.</li>
   <li>We wait until <strong>after START</strong> to call <code>setPose</code>. The Pinpoint spends a moment calibrating
-  after INIT, and a pose sent during that moment can get erased.</li>
+  after its INIT reset, and a pose sent during that moment can get erased.</li>
 </ul>
 
 <p>We'll also need a stopwatch for the HOME reset in section 5, so we set that up here too.</p>
@@ -156,18 +193,40 @@ the robot knows exactly where it is from the very first second of TeleOp.</p>
   <pre><code>import com.qualcomm.robotcore.util.ElapsedTime;</code></pre>
 </div>
 
-<h3>Step 4 &mdash; Read the note right after <code>waitForStart()</code></h3>
+<h3>Step 4 &mdash; Read the note and the Pinpoint, before <code>new Robot()</code></h3>
+
+<p>In the <code>Drive : Setup</code> section, put this <strong>above</strong> the line
+<code>Robot robot = new Robot(hardwareMap);</code>. Order matters: one line later, the Pinpoint is zeroed.</p>
+
+<span class="act" data-action="open_file" data-arg="MecanumDrive.java|Drive : Setup">&#9656; MecanumDrive.java : Drive : Setup</span>
+
+<div class="blk blk-code">
+  <div class="blk-head"><span>Type this into <code>MecanumDrive.java</code>, just above <code>Robot robot = new Robot(hardwareMap);</code></span><span class="copybtn">&#10850; Copy</span></div>
+  <pre><code>        // Did auto just run? Pick up its note, and read where the Pinpoint says we are RIGHT NOW --
+        // before new Robot() below zeroes it. The Pinpoint kept counting after auto's last note.
+        Object fromAuto = blackboard.remove("autoPose");
+        double[] livePose = Localization.readLivePose(hardwareMap);</code></pre>
+</div>
+
+<h3>Step 5 &mdash; Put the position back right after <code>waitForStart()</code></h3>
 
 <span class="act" data-action="open_file" data-arg="MecanumDrive.java|waitForStart();">&#9656; MecanumDrive.java : waitForStart();</span>
 
 <div class="blk blk-code">
   <div class="blk-head"><span>Type this into <code>MecanumDrive.java</code>, right after <code>waitForStart();</code></span><span class="copybtn">&#10850; Copy</span></div>
-  <pre><code>        // Where are we? If auto just ran, it left the robot's position on the blackboard.
-        // remove() uses it up, so a later TeleOp run can't pick up an old, stale position.
-        Object fromAuto = blackboard.remove("autoPose");
+  <pre><code>        // Where are we? If auto just ran, put the Pinpoint back where it was before INIT zeroed it.
+        // Its own reading wins if it agrees with auto's note (within 8" and 10 deg) -- it also counted
+        // any coasting after the note. If they disagree, something reset the Pinpoint in between, so
+        // use the note. Still wrong? Park at HOME and hold RB.
+        String poseFrom = "unknown -- park at HOME, hold RB";
         if (fromAuto instanceof double[]) {
-            double[] p = (double[]) fromAuto;
+            double[] note = (double[]) fromAuto;
+            boolean pinpointAgrees = livePose != null
+                    &amp;&amp; Math.hypot(livePose[0] - note[0], livePose[1] - note[1]) &lt;= 8.0
+                    &amp;&amp; Math.abs(Math.IEEEremainder(livePose[2] - note[2], 360.0)) &lt;= 10.0;
+            double[] p = pinpointAgrees ? livePose : note;
             robot.localization.setPose(p[0], p[1], p[2]);
+            poseFrom = pinpointAgrees ? "auto (Pinpoint)" : "auto's note (Pinpoint disagreed)";
         }
         ElapsedTime rbHeld = new ElapsedTime();   // a stopwatch for "hold RB for half a second"
         boolean homeDone = false;</code></pre>
@@ -184,13 +243,16 @@ told: by auto's note, or by a HOME reset.</p>
 
 <p>Let's put that flag on the Driver Hub, so the drivers can see it at a glance.</p>
 
-<h3>Step 5 &mdash; Show whether we know where we are</h3>
+<h3>Step 6 &mdash; Show whether we know where we are</h3>
+
+<p>Two lines: whether we know, and where the position came from (the Pinpoint, auto's note, or HOME).</p>
 
 <span class="act" data-action="open_file" data-arg="MecanumDrive.java|Localization : Telemetry">&#9656; MecanumDrive.java : Localization : Telemetry</span>
 
 <div class="blk blk-code">
   <div class="blk-head"><span>Type this into <code>MecanumDrive.java</code>, below the other Localization telemetry</span><span class="copybtn">&#10850; Copy</span></div>
-  <pre><code>            telemetry.addData("Pose known", robot.localization.isPoseKnown());   // false = no auto hand-off yet: hold RB at HOME</code></pre>
+  <pre><code>            telemetry.addData("Pose known", robot.localization.isPoseKnown());   // false = no auto hand-off yet: hold RB at HOME
+            telemetry.addData("Pose from", poseFrom);</code></pre>
 </div>
 
 <hr>
@@ -241,8 +303,8 @@ it can be off by an inch or two. A quick hold of RB at HOME wipes the slate clea
 <em>compared to the drivers</em>. Until now it asked the <strong>IMU</strong>, and the IMU only knows which way the robot
 faced when TeleOp started.</p>
 
-<p>The Pinpoint doesn't have that problem. Auto told it the real start pose, and the note carried that pose into
-TeleOp, so its heading is a true <strong>field</strong> heading. So once the pose is known, field-centric uses the
+<p>The Pinpoint doesn't have that problem. Auto told it the real start pose, and TeleOp put the position back at
+START, so its heading is a true <strong>field</strong> heading. So once the pose is known, field-centric uses the
 Pinpoint's heading instead.</p>
 
 <p>There's one small conversion. On the field, facing away from your drivers is heading <strong>90&deg;</strong>. But
@@ -253,7 +315,7 @@ field-centric calls that direction <strong>0</strong> (&ldquo;straight ahead&rdq
 <p>If the pose isn't known yet, we fall back to the IMU, just like before. And HOME lines both up: at HOME the
 Pinpoint says 90&deg; (so this gives 0) and the IMU is reset to 0.</p>
 
-<h3>Step 6 &mdash; Replace the heading code</h3>
+<h3>Step 7 &mdash; Replace the heading code</h3>
 
 <p>Open the <code>IMU : Heading</code> section. <strong>Delete</strong> what's there now (the old
 <code>double heading = imu...</code> line, the two <code>Heading</code> telemetry lines, and the old
@@ -284,6 +346,7 @@ by the HOME reset.</p>
             } else if (rbHeld.seconds() &gt;= 0.5 &amp;&amp; !homeDone) {
                 imu.resetYaw();
                 robot.localization.setPoseToHome();
+                poseFrom = "HOME";
                 homeDone = true;
             }
             if (homeDone) telemetry.addLine("HOME: position reset. Let go of RB.");</code></pre>
@@ -328,7 +391,11 @@ pressure is how teams end up running the wrong program. The Driver Hub has a hel
     <li>Make an auto that ends with the robot <strong>turned</strong> (Path Capture is the quickest way). Preselect
     <strong>MecanumDrive</strong> on the Driver Hub.</li>
     <li>Run the auto. When it ends, press <strong>INIT</strong> and <strong>START</strong> on the TeleOp.</li>
-    <li>Check the telemetry: <strong>Pose known</strong> should be <code>true</code>.</li>
+    <li>Check the telemetry: <strong>Pose known</strong> should be <code>true</code>. <strong>Pose from</strong> tells
+    you where the position came from. On a real robot it should say <code>auto (Pinpoint)</code>. In the simulator
+    you'll see <code>auto's note (Pinpoint disagreed)</code>: the simulated Pinpoint starts fresh for every OpMode, so
+    TeleOp uses the note instead. Either way the robot knows where it is. (On the real robot, seeing the note means
+    something reset the Pinpoint between auto and TeleOp.)</li>
     <li>Push the left stick straight up. The robot should drive <strong>straight away from the drivers</strong>, no
     matter which way auto left it facing.</li>
     <li>Now run TeleOp <em>by itself</em> (no auto first). <strong>Pose known</strong> is <code>false</code>. Drive to

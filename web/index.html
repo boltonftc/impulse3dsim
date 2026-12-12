@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.50';
+    window.APP_VERSION = '2.8.51';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -4004,8 +4004,9 @@
         a.captured = a.stored.length; a.dumpTimer = 0.12 + Math.random() * 0.18;
         debugStorageState(a, 'dump');
       }
-      // feeder (indexer): while the feeder CRServo runs, advance stored pieces at a fixed cadence -> launch
-      const feeding = M && Math.abs(M.feeder) > 0.15;
+      // feeder (indexer): while the feeder runs FORWARD, advance stored pieces at a fixed cadence -> launch.
+      // Reverse power (e.g. a gentle hold-back when not feeding) pulls pieces away from the flywheel: no shot.
+      const feeding = M && M.feeder > 0.15;
       a.sh.feedCd -= dt;
       if (feeding && a.stored.length > 0 && a.sh.feedCd <= 0) { fireShot(a); a.sh.feedCd = 0.30; }
       else if (!feeding) a.sh.feedCd = 0;
