@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.54';
+    window.APP_VERSION = '2.8.55';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -1154,9 +1154,10 @@
       <span style="display:flex;flex-direction:column;gap:4px;font-size:.8rem">
         <span style="font-size:.72rem;color:#9fb3d1">Shooter physics for package <b id="tun-pkg">&ndash;</b>. Match it to your real robot. Saved with the package (<code>sim_tuning.json</code>), pushed and pulled with GitHub.</span>
         <label title="How fast a piece leaves the flywheel at a given RPM. Real flywheels differ (wheel size, compression, hood): raise it if your real robot scores at an RPM where the sim falls short.">launch speed <input type="range" id="tun-launchSpeedScale" value="1" min="0.5" max="3" step="0.05" style="vertical-align:middle"> <span id="tun-launchSpeedScale-v"></span></label>
-        <label title="How fast the feeder pushes stored pieces into the flywheel. Time a real burst: 4 pieces in 0.4 s is about 0.13 s between shots.">feed rate <input type="range" id="tun-feedRateScale" value="1" min="0.5" max="3" step="0.05" style="vertical-align:middle"> <span id="tun-feedRateScale-v"></span></label>
+        <label title="How fast the feeder pushes stored pieces into the flywheel. Time a real burst: 4 pieces in 0.4 s is about 0.13 s between shots.">feed rate <input type="range" id="tun-feedRateScale" value="1" min="0.5" max="6" step="0.05" style="vertical-align:middle"> <span id="tun-feedRateScale-v"></span></label>
         <label title="How much flywheel speed each shot takes. Your flywheel code has to win it back before the next shot -- log getRpm() during a real burst to measure the dip.">RPM loss per shot <input type="range" id="tun-rpmLossPerShot" value="0.16" min="0" max="0.3" step="0.01" style="vertical-align:middle"> <span id="tun-rpmLossPerShot-v"></span></label>
         <label title="Launch angle above horizontal with the hood at its default spot. A robot with no hood code always launches at this angle; a hood still aims up and down around it. Measure your real robot's exit angle.">launch angle <input type="range" id="tun-launchAngleDeg" value="77" min="55" max="80" step="0.5" style="vertical-align:middle"> <span id="tun-launchAngleDeg-v"></span></label>
+        <label title="The extractor servo value that puts YOUR arm fully down (use the DEPLOYED number from your Extractor code / Extractor Calibrate). Up stays at 0.10. The sim swings the arm proportionally between them.">extractor down position <input type="range" id="tun-extractorDownPos" value="0.75" min="0" max="1" step="0.01" style="vertical-align:middle"> <span id="tun-extractorDownPos-v"></span></label>
         <span><button id="tun-reset" title="Back to the simulator's defaults">Defaults</button></span>
       </span>
     </div>
@@ -1781,8 +1782,6 @@
                         SPILL_X: 0.215, MOUTH_F: 0.13 };                              // side spill point / intake mouth ahead of center
     // Rapier collision groups: the bar fence passes through the FLOWER (it slides under the stack) but hits everything else
     const GROUP_FLOWER = (0x0002 << 16) | 0xFFFF, GROUP_BAR = (0x0004 << 16) | (0xFFFF & ~0x0002);
-    const extractorAngle = pos => Math.max(EXTRACTOR.ANG_MIN, Math.min(EXTRACTOR.ANG_MAX,
-      (pos - EXTRACTOR.POS_UP) / (EXTRACTOR.POS_DOWN - EXTRACTOR.POS_UP) * EXTRACTOR.ANG_DOWN));
     const ROBOT_MASS = 12.0;
     const TAU_LIN = 0.12, TAU_ROT = 0.10;
 
@@ -3822,8 +3821,8 @@
       const H = handleOf(a), body = a.slot === 0 ? robot : robotBlue, bar = barColliders[a.slot];
       if (!H.extractorPivot) return;
       if (!active) { bar.setEnabled(false); a.barLow = false; return; }
-      const pos = (debugExtractor && a.slot === 0) ? EXTRACTOR.POS_DOWN : (a.mech.extractor == null ? EXTRACTOR.POS_UP : a.mech.extractor);
-      const tgt = extractorAngle(pos);
+      const pos = (debugExtractor && a.slot === 0) ? tuningOf(a).extractorDownPos : (a.mech.extractor == null ? EXTRACTOR.POS_UP : a.mech.extractor);
+      const tgt = extractorAngleFor(a, pos);
       if (a.exAng == null) a.exAng = tgt;
       const step = EXTRACTOR.RATE * dt;
       a.exAng += Math.max(-step, Math.min(step, tgt - a.exAng));
@@ -3923,9 +3922,10 @@
     const TUNING_FILE = 'sim_tuning.json';
     const TUNING = {
       launchSpeedScale: { def: 1.0,  min: 0.5, max: 3.0 },    // exit speed per RPM, x the sim's default
-      feedRateScale:    { def: 1.0,  min: 0.5, max: 3.0 },    // shots per second while feeding, x default (0.30 s apart)
+      feedRateScale:    { def: 1.0,  min: 0.5, max: 6.0 },    // shots per second while feeding, x default (0.30 s apart)
       rpmLossPerShot:   { def: 0.16, min: 0.0, max: 0.30 },   // fraction of flywheel RPM one pollen takes (nectar x1.75)
       launchAngleDeg:   { def: 77,   min: 55,  max: 80 },     // launch angle (deg above horizontal) at the default hood position
+      extractorDownPos: { def: 0.75, min: 0.0, max: 1.0 },    // extractor servo value that means FULLY DOWN on this robot
     };
     function cleanTuning(o){
       const t = {};
@@ -3947,6 +3947,13 @@
       const base = SH.ELEV_MIN + Math.max(0, Math.min(1, hood)) * (SH.ELEV_MAX - SH.ELEV_MIN);
       const shift = (tuningOf(a).launchAngleDeg - HOOD_DEFAULT_DEG) * Math.PI / 180;
       return Math.max(10 * Math.PI / 180, Math.min(89 * Math.PI / 180, base + shift));
+    }
+    // Extractor arm angle for a servo value, calibrated per robot: POS_UP (0.10) = up, the package's
+    // extractorDownPos = fully down (works for a servo that turns either way).
+    function extractorAngleFor(a, pos){
+      let span = tuningOf(a).extractorDownPos - EXTRACTOR.POS_UP;
+      if (Math.abs(span) < 0.05) span = span < 0 ? -0.05 : 0.05;   // up and down too close to tell apart
+      return Math.max(EXTRACTOR.ANG_MIN, Math.min(EXTRACTOR.ANG_MAX, (pos - EXTRACTOR.POS_UP) / span * EXTRACTOR.ANG_DOWN));
     }
     function fireShot(a) {                                          // FIFO queue: oldest stored piece leaves first
       const H = handleOf(a);
@@ -4335,7 +4342,7 @@
       const M = sim.mech, deg = r => (r * 180 / Math.PI).toFixed(0) + '\u00b0', n = (v, d = 2) => (v == null ? 0 : v).toFixed(d);
       const intake = M.intake < -0.15 ? 'IN' : M.intake > 0.15 ? 'OUT' : 'off';
       const elev = launchElev(sim, M.hood);
-      const ex = sim.exAng == null ? extractorAngle(M.extractor == null ? EXTRACTOR.POS_UP : M.extractor) : sim.exAng;
+      const ex = sim.exAng == null ? extractorAngleFor(sim, M.extractor == null ? EXTRACTOR.POS_UP : M.extractor) : sim.exAng;
       const held = sim.stored.map(s => s.type[0].toUpperCase()).join('') || '-';
       el.innerHTML =
         `<b>intake   </b> power ${n(M.intake)}  ${intake}\n` +
@@ -4512,6 +4519,7 @@
       set('feedRateScale', t.feedRateScale.toFixed(2) + '× · ' + (0.30 / t.feedRateScale).toFixed(2) + ' s between shots');
       set('rpmLossPerShot', Math.round(t.rpmLossPerShot * 100) + '% per pollen (' + Math.round(t.rpmLossPerShot * 175) + '% nectar)');
       set('launchAngleDeg', t.launchAngleDeg.toFixed(1) + '° above horizontal');
+      set('extractorDownPos', t.extractorDownPos.toFixed(2) + ' = fully down (0.10 = up)');
     }
     function renderTuning(){
       const p = curPkg(), t = cleanTuning(p && p.tuning);
