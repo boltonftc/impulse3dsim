@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.55';
+    window.APP_VERSION = '2.8.56';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -1784,6 +1784,38 @@
     const GROUP_FLOWER = (0x0002 << 16) | 0xFFFF, GROUP_BAR = (0x0004 << 16) | (0xFFFF & ~0x0002);
     const ROBOT_MASS = 12.0;
     const TAU_LIN = 0.12, TAU_ROT = 0.10;
+    // ---- physics safety --------------------------------------------------------------------------------
+    // Rapier does not validate its inputs: ONE NaN/Infinity in a velocity, force or position corrupts the
+    // world, the next world.step() panics, and from then on EVERY Rapier call fails ("recursive use of an
+    // object ... unsafe aliasing in rust") -- including the Java host's reads, which makes CheerpJ kill that
+    // Java thread (an OpMode then just stops mid-path). So every number headed into Rapier is checked first,
+    // and each kind of problem is reported once to the sim console as PHYSICS_WARN with what was wrong.
+    const physWarned = new Set();
+    function physWarn(key, msg){ if (physWarned.has(key)) return; physWarned.add(key); console.log('PHYSICS_WARN ' + msg); }
+    const fin = v => typeof v === 'number' && Number.isFinite(v);
+    const finVec = v => !!v && fin(v.x) && fin(v.y) && fin(v.z);
+    // Last line of defence before every world.step(): a robot or ball that already holds NaN/Infinity is put
+    // back (robot -> its last good pose, ball -> tossed back in) so Rapier never steps a broken body.
+    function sanitizeBodies(){
+      for (const a of [alliances.red, alliances.blue]) {
+        const body = a.slot === 1 ? robotBlue : robot;
+        const t = body.translation(), r = body.rotation(), v = body.linvel(), w = body.angvel();
+        if (finVec(t) && finVec(v) && finVec(w) && fin(r.w)) { a.lastGood = { t: { x: t.x, y: t.y, z: t.z }, r: { x: r.x, y: r.y, z: r.z, w: r.w } }; continue; }
+        physWarn('robot' + a.slot, 'robot ' + a.slot + ' had an invalid position/speed (pos ' + JSON.stringify(t) + ' vel ' + JSON.stringify(v)
+          + ') -- put back at its last good spot. Look just above for the warning that caused it.');
+        const g = a.lastGood;
+        body.setTranslation(g ? g.t : { x: 0, y: CH, z: 0 }, true);
+        body.setRotation(g ? g.r : { x: 0, y: 0, z: 0, w: 1 }, true);
+        body.setLinvel({ x: 0, y: 0, z: 0 }, true); body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        a.cmd.vx = a.cmd.vy = a.cmd.omega = 0; a.hold = null;
+      }
+      for (const b of balls) {
+        const t = b.body.translation(), v = b.body.linvel();
+        if (finVec(t) && finVec(v)) continue;
+        physWarn('ball', 'a ' + b.type + ' had an invalid position/speed (state ' + b.state + ', pos ' + JSON.stringify(t) + ' vel ' + JSON.stringify(v) + ') -- tossed back in');
+        throwBackIn(b);
+      }
+    }
 
     // ---- BIOBUZZ HIVE structure (meters) — Competition Manual §9.6 ----
     const HIVE_FRAME_W = 49.46 * 0.0254;                  // frame BASE width  (feet span in X)   Fig 9-8
@@ -3621,6 +3653,10 @@
       nb.body.setLinvel({ x: fwd.x*dir*sp, y: 1.1, z: fwd.z*dir*sp }, true);
     }
     function spawnBall(pos, dir, exit, item) {      // launch a stored piece as a flight ball, keeping its colour
+      if (!finVec(pos) || !finVec(dir) || !fin(exit)) {
+        physWarn('spawn', 'a shot was skipped: its launch numbers were not valid (exit speed ' + exit + ' m/s, flywheel ' + (sim.sh && sim.sh.rpm) + ' rpm)');
+        return;
+      }
       const color = item.type === 'nectar' ? allianceColor(item.alliance) : undefined;
       const ball = makeBall(item.type, pos.x, pos.y, pos.z, 'flight', color);
       if (item.type === 'nectar') ball.alliance = item.alliance;
@@ -4162,12 +4198,27 @@
     // ground-truth pose/velocity readback for the simulated Pinpoint (PedroPathing closed-loop feedback).
     // slot 0 = red robot, slot 1 = blue robot; axis convention documented on GoBildaPinpointDriverImpl.
     const bodyBySlot = [robot, robotBlue];
-    function Java_sim_OpModeHost_simX(lib, slot){ return bodyBySlot[slot|0].translation().x; }
-    function Java_sim_OpModeHost_simZ(lib, slot){ return bodyBySlot[slot|0].translation().z; }
-    function Java_sim_OpModeHost_simYaw(lib, slot){ const q = bodyBySlot[slot|0].rotation(); return 2 * Math.atan2(q.y, q.w); }
-    function Java_sim_OpModeHost_simVelX(lib, slot){ return bodyBySlot[slot|0].linvel().x; }
-    function Java_sim_OpModeHost_simVelZ(lib, slot){ return bodyBySlot[slot|0].linvel().z; }
-    function Java_sim_OpModeHost_simYawRate(lib, slot){ return bodyBySlot[slot|0].angvel().y; }
+    // Java reads of the robot body never throw back into Java: a throw inside a native makes CheerpJ kill the
+    // calling Java thread. Return the last good value instead and say what went wrong.
+    const lastRead = {};
+    function bodyRead(slot, what, f){
+      const key = what + (slot|0);
+      try {
+        const v = f(bodyBySlot[slot|0]);
+        if (fin(v)) { lastRead[key] = v; return v; }
+        physWarn('read-nan-' + key, 'robot ' + (slot|0) + ' ' + what + ' read as ' + v + ' -- using the last good value');
+      } catch (e) {
+        physWarn('read-err', 'the Java side could not read the robot (' + what + '): ' + (e && e.message || e)
+          + ' -- the physics engine already failed; look above for PHYSICS_ERROR / PHYSICS_WARN');
+      }
+      return lastRead[key] || 0;
+    }
+    function Java_sim_OpModeHost_simX(lib, slot){ return bodyRead(slot, 'x', b => b.translation().x); }
+    function Java_sim_OpModeHost_simZ(lib, slot){ return bodyRead(slot, 'z', b => b.translation().z); }
+    function Java_sim_OpModeHost_simYaw(lib, slot){ return bodyRead(slot, 'yaw', b => { const q = b.rotation(); return 2 * Math.atan2(q.y, q.w); }); }
+    function Java_sim_OpModeHost_simVelX(lib, slot){ return bodyRead(slot, 'velX', b => b.linvel().x); }
+    function Java_sim_OpModeHost_simVelZ(lib, slot){ return bodyRead(slot, 'velZ', b => b.linvel().z); }
+    function Java_sim_OpModeHost_simYawRate(lib, slot){ return bodyRead(slot, 'yawRate', b => b.angvel().y); }
     // Java -> JS: the OpMode declared a pose on the Pinpoint (setPosition). Before START, that's the drive
     // team placing the robot on its auto's start spot -- move the sim robot there. After START it's just a
     // re-anchor (HOME reset, auto -> TeleOp hand-off), so the robot stays put. Returns true if it moved.
@@ -4175,6 +4226,10 @@
       const a = sel(slot); a.calls++;
       if (!a.placeOk || a.lastCode === 3 || !(a.pending === 1 || a.lastCode === 1 || a.lastCode === 2)) return false;
       if (match.running && match.state !== 'AUTO') return false;
+      if (!fin(xIn) || !fin(yIn) || !fin(hRad)) {
+        physWarn('place' + (slot|0), 'robot ' + (slot|0) + ' start pose was not valid (' + xIn + ', ' + yIn + ', ' + hRad + ') -- not placed. Check the auto\'s start pose.');
+        return false;
+      }
       placeFromDeclaredPose(a, xIn, yIn, hRad);
       return true;
     }
@@ -4184,10 +4239,22 @@
       const c = a.pending; a.pending = 0; return c;
     }
     function Java_sim_OpModeHost_publish(lib, slot, vx, vy, omega){
-      const a = sel(slot); a.calls++; a.cmd.vx = vx; a.cmd.vy = vy; a.cmd.omega = omega;
+      const a = sel(slot); a.calls++;
+      if (!fin(vx) || !fin(vy) || !fin(omega)) {
+        physWarn('cmd' + (slot|0), 'robot ' + (slot|0) + ' drive command was not a number (vx=' + vx + ' vy=' + vy + ' turn=' + omega
+          + ') -- treated as 0. A drive motor power is NaN/Infinity: check the drive/path code.');
+        vx = fin(vx) ? vx : 0; vy = fin(vy) ? vy : 0; omega = fin(omega) ? omega : 0;
+      }
+      a.cmd.vx = vx; a.cmd.vy = vy; a.cmd.omega = omega;
     }
     function Java_sim_OpModeHost_mech(lib, slot, intake, feeder, shooter, hood, dump, turret, extractor){
-      const a = sel(slot); a.calls++; a.mech.intake = intake; a.mech.feeder = feeder; a.mech.shooter = shooter; a.mech.hood = hood; a.mech.dump = dump; a.mech.turret = turret; a.mech.extractor = extractor;
+      const a = sel(slot); a.calls++;
+      const v = { intake, feeder, shooter, hood, dump, turret, extractor };
+      for (const k in v) if (!fin(v[k])) {
+        physWarn('mech-' + k + (slot|0), 'robot ' + (slot|0) + ' ' + k + ' was set to ' + v[k] + ' -- treated as 0. Check that subsystem\'s setPower/setPosition.');
+        v[k] = 0;
+      }
+      a.mech.intake = v.intake; a.mech.feeder = v.feeder; a.mech.shooter = v.shooter; a.mech.hood = v.hood; a.mech.dump = v.dump; a.mech.turret = v.turret; a.mech.extractor = v.extractor;
       if (!a.active) stopMotors(a);   // a late publish from a stopping OpMode can't restart the motors
     }
     // JS -> Java flywheel encoder readback: modeled RPM as encoder ticks/sec (28 CPR). slot 0 = red robot
@@ -4276,6 +4343,18 @@
         }
       }
       if (code === 4 && prevCode === 3) onOpEnded(a);   // a RUNNING op just ended -> maybe queue the preselected TeleOp
+      if (code === 3) a.runT0 = performance.now();
+      // An OpMode that was RUNNING and ended while nobody pressed STOP (a.active is still true): say so plainly.
+      // Its last telemetry stays frozen on the hub (e.g. "Busy : true"), which otherwise looks like a stall.
+      if ((code === 4 || code === 5) && prevCode === 3 && a.active) {
+        const secs = a.runT0 ? ((performance.now() - a.runT0) / 1000).toFixed(1) : '?';
+        const op = ((a.loaded && a.loaded.fqn) || '').split('.').pop() || 'OpMode';
+        const tele = ((document.getElementById(a.hub.tele) || {}).textContent || '').replace(/\s+/g, ' ').slice(0, 200);
+        console.log('OPMODE_STOPPED_ITSELF [' + (a.slot ? 'blue' : 'red') + '] ' + op + ' stopped after ' + secs + ' s without STOP'
+          + (code === 5 ? ' -- it crashed: ' + firstLine(msg)
+                        : ' -- its runOpMode() finished, or its Java thread was killed (look just above for "thread stopped", PHYSICS_ERROR or PHYSICS_WARN)')
+          + '. Last telemetry: ' + tele);
+      }
     }
     // AUTO -> TELEOP PRESELECT (real Driver Station, SDK 6.1+): when an Autonomous ends on its own or is
     // stopped by the 30 s auto timer, the hub switches its selected OpMode to the TeleOp preselected before
@@ -4387,6 +4466,7 @@
         physBank = 0;
         try {
           for (let i = 0; i < nSteps; i++) {
+            sanitizeBodies();
             if (!frozen) { driveBody(robot, sim); driveBody(robotBlue, alliances.blue); }
             world.step();
             if (frozen) { for (const b of [robot, robotBlue]) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
