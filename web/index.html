@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.53';
+    window.APP_VERSION = '2.8.54';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -1156,6 +1156,7 @@
         <label title="How fast a piece leaves the flywheel at a given RPM. Real flywheels differ (wheel size, compression, hood): raise it if your real robot scores at an RPM where the sim falls short.">launch speed <input type="range" id="tun-launchSpeedScale" value="1" min="0.5" max="3" step="0.05" style="vertical-align:middle"> <span id="tun-launchSpeedScale-v"></span></label>
         <label title="How fast the feeder pushes stored pieces into the flywheel. Time a real burst: 4 pieces in 0.4 s is about 0.13 s between shots.">feed rate <input type="range" id="tun-feedRateScale" value="1" min="0.5" max="3" step="0.05" style="vertical-align:middle"> <span id="tun-feedRateScale-v"></span></label>
         <label title="How much flywheel speed each shot takes. Your flywheel code has to win it back before the next shot -- log getRpm() during a real burst to measure the dip.">RPM loss per shot <input type="range" id="tun-rpmLossPerShot" value="0.16" min="0" max="0.3" step="0.01" style="vertical-align:middle"> <span id="tun-rpmLossPerShot-v"></span></label>
+        <label title="Launch angle above horizontal with the hood at its default spot. A robot with no hood code always launches at this angle; a hood still aims up and down around it. Measure your real robot's exit angle.">launch angle <input type="range" id="tun-launchAngleDeg" value="77" min="55" max="80" step="0.5" style="vertical-align:middle"> <span id="tun-launchAngleDeg-v"></span></label>
         <span><button id="tun-reset" title="Back to the simulator's defaults">Defaults</button></span>
       </span>
     </div>
@@ -3924,6 +3925,7 @@
       launchSpeedScale: { def: 1.0,  min: 0.5, max: 3.0 },    // exit speed per RPM, x the sim's default
       feedRateScale:    { def: 1.0,  min: 0.5, max: 3.0 },    // shots per second while feeding, x default (0.30 s apart)
       rpmLossPerShot:   { def: 0.16, min: 0.0, max: 0.30 },   // fraction of flywheel RPM one pollen takes (nectar x1.75)
+      launchAngleDeg:   { def: 77,   min: 55,  max: 80 },     // launch angle (deg above horizontal) at the default hood position
     };
     function cleanTuning(o){
       const t = {};
@@ -3936,6 +3938,15 @@
     function tuningOf(a){
       const p = a && a.loaded && store.packages[a.loaded.name];
       return cleanTuning(p && p.tuning);
+    }
+    // Launch elevation (rad) for a hood servo fraction. The hood maps 0..1 -> 61..89 deg; the host parks it at
+    // 0.571 (~77 deg) until code drives it. launchAngleDeg shifts the whole hood range so the DEFAULT hood
+    // position launches at that angle: a robot with no hood code launches exactly there; a hood still aims around it.
+    const HOOD_DEFAULT_DEG = 77;
+    function launchElev(a, hood){
+      const base = SH.ELEV_MIN + Math.max(0, Math.min(1, hood)) * (SH.ELEV_MAX - SH.ELEV_MIN);
+      const shift = (tuningOf(a).launchAngleDeg - HOOD_DEFAULT_DEG) * Math.PI / 180;
+      return Math.max(10 * Math.PI / 180, Math.min(89 * Math.PI / 180, base + shift));
     }
     function fireShot(a) {                                          // FIFO queue: oldest stored piece leaves first
       const H = handleOf(a);
@@ -3989,7 +4000,7 @@
       const pow = M ? Math.max(0, Math.min(1, M.shooter)) : 0;
       const tgt = (debugFlywheel && a.slot === 0) ? SH.NOMINAL_RPM : pow * SH.MAX_RPM;
       a.sh.rpm += (tgt - a.sh.rpm) * Math.min(1, dt / SH.TAU);
-      if (M) a.sh.elev = SH.ELEV_MIN + Math.max(0, Math.min(1, M.hood)) * (SH.ELEV_MAX - SH.ELEV_MIN);
+      if (M) a.sh.elev = launchElev(a, M.hood);
       if (H.hoodTilt) H.hoodTilt.rotation.x = SH.HOOD_VIS * (a.sh.elev - SH.ELEV_DEF);   // tilt the rendered hood to the aim angle
       if (H.turretYaw && M) H.turretYaw.rotation.y = turretYawRad(M.turret);
       if (H.flywheelSpin) H.flywheelSpin.rotation.x += (a.sh.rpm / SH.MAX_RPM) * SH.VIS * dt;
@@ -4323,7 +4334,7 @@
       const el = document.getElementById('bench-hud'); if (!el) return;
       const M = sim.mech, deg = r => (r * 180 / Math.PI).toFixed(0) + '\u00b0', n = (v, d = 2) => (v == null ? 0 : v).toFixed(d);
       const intake = M.intake < -0.15 ? 'IN' : M.intake > 0.15 ? 'OUT' : 'off';
-      const elev = SH.ELEV_MIN + Math.max(0, Math.min(1, M.hood)) * (SH.ELEV_MAX - SH.ELEV_MIN);
+      const elev = launchElev(sim, M.hood);
       const ex = sim.exAng == null ? extractorAngle(M.extractor == null ? EXTRACTOR.POS_UP : M.extractor) : sim.exAng;
       const held = sim.stored.map(s => s.type[0].toUpperCase()).join('') || '-';
       el.innerHTML =
@@ -4339,6 +4350,7 @@
     // ================= render + force controller =================
     const el = id => document.getElementById(id);
     let last = performance.now(), frames = 0, fpsT = last, lastCalls = 0;
+    let physBank = 0, physErrLogged = false;   // banked physics time (s); first physics error already reported?
     function loop(now) {
       const rawDt = (now - last)/1000;
       const dt = Math.min(0.05, rawDt); last = now;
@@ -4357,15 +4369,32 @@
 
       // Real-time physics: advance the world by the real elapsed time (dt), not a fixed 1/60 s per frame.
       // Rapier's default steps 1/60 s every call, so physics ran 0.5x on a 30 fps laptop and 2-2.4x on a
-      // 120/144 Hz screen. Split dt into steps of at most 1/60 s so a 60 Hz machine behaves exactly as before.
-      const nSteps = Math.max(1, Math.ceil(dt * 60 - 1e-6));
-      world.timestep = dt / nSteps;
+      // 120/144 Hz screen. Split the time into steps of at most 1/60 s so a 60 Hz machine behaves exactly as
+      // before. Tiny, zero or negative frame times (duplicate/out-of-order frame timestamps) are banked until
+      // they reach 1/240 s: Rapier must never get a zero/negative step (NaN -> panic -> the whole sim stops).
+      physBank += Math.max(0, dt);
+      const nSteps = physBank >= 1 / 240 ? Math.max(1, Math.ceil(physBank * 60 - 1e-6)) : 0;
       const t0 = performance.now();
-      for (let i = 0; i < nSteps; i++) {
-        if (!frozen) { driveBody(robot, sim); driveBody(robotBlue, alliances.blue); }
-        world.step();
-        if (frozen) { for (const b of [robot, robotBlue]) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
-        else { clampToCommand(robot, sim); clampToCommand(robotBlue, alliances.blue); }
+      if (nSteps) {
+        world.timestep = physBank / nSteps;
+        physBank = 0;
+        try {
+          for (let i = 0; i < nSteps; i++) {
+            if (!frozen) { driveBody(robot, sim); driveBody(robotBlue, alliances.blue); }
+            world.step();
+            if (frozen) { for (const b of [robot, robotBlue]) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
+            else { clampToCommand(robot, sim); clampToCommand(robotBlue, alliances.blue); }
+          }
+        } catch (e) {
+          // The FIRST physics failure is the real cause; once Rapier panics, every later call (including the
+          // Java host's) only says "recursive use of an object". Put the cause where the coach can see it.
+          if (!physErrLogged) {
+            physErrLogged = true;
+            console.log('PHYSICS_ERROR ' + (e && e.message || e) + ' | timestep=' + world.timestep + ' steps=' + nSteps
+              + ' dt=' + dt + ' balls=' + balls.length + '\n' + (e && e.stack || ''));
+          }
+          throw e;
+        }
       }
       const stepMs = performance.now() - t0;
 
@@ -4482,6 +4511,7 @@
       set('launchSpeedScale', t.launchSpeedScale.toFixed(2) + '× · 3000 RPM → ' + ms.toFixed(1) + ' m/s');
       set('feedRateScale', t.feedRateScale.toFixed(2) + '× · ' + (0.30 / t.feedRateScale).toFixed(2) + ' s between shots');
       set('rpmLossPerShot', Math.round(t.rpmLossPerShot * 100) + '% per pollen (' + Math.round(t.rpmLossPerShot * 175) + '% nectar)');
+      set('launchAngleDeg', t.launchAngleDeg.toFixed(1) + '° above horizontal');
     }
     function renderTuning(){
       const p = curPkg(), t = cleanTuning(p && p.tuning);
