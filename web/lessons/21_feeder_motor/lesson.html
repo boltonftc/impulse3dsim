@@ -1,0 +1,195 @@
+<h1>Adding a Subsystem: The Recipe Again (Feeder Motor)</h1>
+
+<p>You've seen the recipe for adding a mechanism. Now you'll use it again on a new one: a <strong>feeder motor</strong>, a
+goBILDA motor with a roller that pushes stored pollen up the ball path toward your <strong>Indexer</strong> (the CR
+servo from <em>The Indexer: Feeding the Shooter</em>). The new idea in this lesson is making <strong>one button run two
+subsystems at once</strong>: hold <strong>X</strong> and both the Indexer and the feeder push pollen into the flywheel.</p>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">&#128274; Earn the code</div>
+  <p>The reward is the complete <code>Feeder</code> subsystem plus every line you add to <code>Robot</code>, your TeleOp
+  and your autos. To unlock it, score <strong>14 out of 15</strong> on the quiz. The questions come from a pool of 45
+  and most of them show you code and ask what it does, so read every code block here slowly.</p>
+</div>
+
+<p><strong>Works in the simulator:</strong> the simulator robot has a <code>feeder_motor</code>. With the flywheel
+spinning, holding X fires stored pollen, and telemetry shows both subsystems feeding.</p>
+
+<hr>
+
+<h2>1. The recipe (quick review)</h2>
+
+<p>From <em>Adding a Subsystem: The Recipe</em>, every mechanism goes in the same way, in this order:</p>
+<ol>
+  <li><strong>Configure the hardware</strong> on the Driver Hub: the right <em>type</em> and an exact <em>name</em>.</li>
+  <li><strong>Write the subsystem class</strong>: constants, fields, constructor, commands, <code>update()</code>.</li>
+  <li><strong>Register it in <code>Robot.java</code></strong>: a field, <code>new</code>, and <code>subsystems.add(...)</code>.</li>
+  <li><strong>Map the buttons in your TeleOp.</strong> Buttons call <em>commands</em>, never the hardware.</li>
+  <li><strong>Show it on telemetry.</strong></li>
+  <li><strong>Use it in autonomous</strong> (if needed).</li>
+  <li><strong>Test</strong>: simulator first, then the real robot with hands clear.</li>
+</ol>
+
+<h2>2. The mechanism: a two-stage ball path</h2>
+
+<figure>
+  <img src="images/feed_path_two_stage.png" alt="A cutaway of a robot's ball path. Three yellow pollen balls sit in a curved channel. At the bottom, a knurled roller driven by a yellow goBILDA motor, labeled Stage 2: Feeder motor (feeder_motor), pushes the balls upward. Near the top, a small wheel on a black CR servo, labeled Indexer (CR servo), flicks the top ball into a striped flywheel labeled Flywheel to hive. An inset Driver Hub screen reads Feeding: ON.">
+</figure>
+
+<p>The <strong>feeder motor</strong> lifts pollen up the channel. The <strong>Indexer</strong> at the top flicks each
+ball into the flywheel. If only one of them runs, the balls jam halfway, so the driver needs them to run
+<strong>together</strong>.</p>
+
+<hr>
+
+<h2>3. Walk through the recipe</h2>
+
+<h3>Step 1: Configure the hardware</h3>
+<p>On the Driver Hub, under <em>Configure Robot</em>, add the motor to a free motor port as a
+<strong>goBILDA 5202/3/4 series</strong> motor, named exactly <code>feeder_motor</code>. It's a <em>motor</em>, so the
+code asks for a <code>DcMotor</code> (the Indexer was a <code>CRServo</code>).</p>
+
+<h3>Step 2: Write the subsystem, <code>Feeder.java</code></h3>
+
+<p><strong>Constants.</strong> Two named numbers:</p>
+<pre><code>private static final double FEED_POWER = 1.0;   // full speed while feeding
+private static final double STOP_POWER = 0.0;   // power when NOT feeding</code></pre>
+<p><code>static final</code> means one shared value that never changes while the program runs (you first met this in
+<em>Your First Mechanism: The Intake</em>). Why give <code>0.0</code> a name? Because &ldquo;stopped&rdquo; is a
+<strong>choice you might tune</strong>. Some robots use a small reverse, like <code>-0.2</code>, to hold pollen back
+from the flywheel between shots. With a named constant, that's a one-line change.</p>
+
+<p><strong>Fields.</strong></p>
+<pre><code>private final DcMotor motor;      // null if this robot has no feeder motor
+private boolean feeding = false;  // does the driver WANT it feeding?</code></pre>
+<p>The state is just on or off, so a <code>boolean</code> is enough, exactly like the Indexer.</p>
+
+<p><strong>The constructor.</strong></p>
+<pre><code>public Feeder(HardwareMap hardwareMap) {
+    DcMotor found = null;
+    try {
+        found = hardwareMap.get(DcMotor.class, "feeder_motor");
+    } catch (IllegalArgumentException e) {
+        found = null;                  // not configured: run without a feeder
+    }
+    motor = found;
+    if (motor != null) {
+        motor.setDirection(DcMotor.Direction.FORWARD);
+        motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);
+        motor.setPower(STOP_POWER);    // start stopped
+    }
+}</code></pre>
+<ul>
+  <li><strong>try / catch</strong> (from <em>The Recipe</em>): if <code>feeder_motor</code> isn't in the configuration,
+  <code>hardwareMap.get</code> throws. We catch it and keep <code>null</code>, so a robot without a feeder still runs.</li>
+  <li><strong>Direction:</strong> if the roller pushes pollen <em>down</em> on the real robot, change
+  <code>FORWARD</code> to <code>REVERSE</code>. Fix it once, here.</li>
+  <li><strong>BRAKE</strong> is new. When a motor gets <strong>zero power</strong>, it can either
+  <strong>FLOAT</strong> (coast to a stop) or <strong>BRAKE</strong> (stop right away and resist turning). A feeder
+  should brake, so a ball doesn't drift into the flywheel after the driver lets go. It only matters when the power is
+  0.</li>
+</ul>
+
+<p><strong>Commands.</strong> Same names as the Indexer, so the TeleOp treats both the same way:</p>
+<pre><code>public void feed()          { feeding = true; }
+public void stop()          { feeding = false; }
+public boolean isFeeding()  { return feeding; }</code></pre>
+
+<p><strong><code>update()</code></strong>, called by the scheduler every loop:</p>
+<pre><code>@Override
+public void update() {
+    if (motor == null) {
+        return;                                  // no feeder on this robot
+    }
+    motor.setPower(feeding ? FEED_POWER : STOP_POWER);
+}</code></pre>
+<p>The <strong>ternary</strong> <code>feeding ? FEED_POWER : STOP_POWER</code> is a one-line <code>if/else</code> that
+gives back a value: <code>FEED_POWER</code> if <code>feeding</code> is true, otherwise <code>STOP_POWER</code>. The
+Indexer's <code>update()</code> uses the same trick.</p>
+
+<h3>Step 3: Register it in <code>Robot.java</code></h3>
+<pre><code>// with the other subsystem fields:
+public final Feeder feeder;
+
+// in the constructor, with the other subsystems:
+feeder = new Feeder(hardwareMap);
+subsystems.add(feeder);</code></pre>
+<p>Keep the <strong>Indexer</strong>: this robot has both. Remember the sneaky mistake: forget
+<code>subsystems.add(feeder)</code> and the code compiles, but <code>update()</code> never runs, so the motor never
+moves.</p>
+
+<h3>Step 4: One button, two subsystems</h3>
+
+<figure>
+  <img src="images/one_button_two_subsystems.png" alt="A cartoon game controller with a finger pressing the glowing X button. One arrow from X splits into two: the top arrow points to a smiling CR servo character labeled Indexer (CR servo), the bottom arrow to a smiling yellow motor character labeled Feeder (motor). Both push the same yellow wiffle ball toward a spinning wheel labeled Flywheel. A banner reads One button, two subsystems.">
+</figure>
+
+<p>Your TeleOp already has this, from the Indexer lesson:</p>
+<pre><code>if (gamepad1.x) robot.indexer.feed();
+else robot.indexer.stop();</code></pre>
+<p><strong>Replace</strong> it with one block that commands <strong>both</strong>:</p>
+<pre><code>if (gamepad1.x) {
+    robot.indexer.feed();     // hold X: both push pollen
+    robot.feeder.feed();
+} else {
+    robot.indexer.stop();     // let go: both stop
+    robot.feeder.stop();
+}</code></pre>
+
+<div class="blk blk-key">
+  <div class="blk-head">Four things to notice</div>
+  <ul>
+    <li><strong>Braces <code>{ }</code>.</strong> Without braces, an <code>if</code> controls only the <em>one</em>
+    statement right after it. Two commands need braces, or the second one runs <em>every</em> loop, X or not.</li>
+    <li><strong>Every <code>feed()</code> needs a matching <code>stop()</code>.</strong> Forget
+    <code>robot.feeder.stop()</code> in the <code>else</code> and the feeder starts on the first press and never stops.</li>
+    <li><strong>No edge detection.</strong> This is a <em>hold</em> button: the command is repeated every loop while X
+    is down, and repeating <code>feed()</code> changes nothing. Edge detection is for <em>taps</em> that toggle (like the
+    Intake's A button).</li>
+    <li><strong>The TeleOp is the coordinator.</strong> The Indexer doesn't know the Feeder exists, and the Feeder
+    doesn't know about the Indexer. Each subsystem only owns its own hardware; the TeleOp decides they work together.
+    Commands only set flags, so the order of the two calls doesn't matter: <code>robot.update()</code> applies both in
+    the same loop.</li>
+  </ul>
+</div>
+
+<h3>Step 5: Telemetry</h3>
+<pre><code>telemetry.addData("Feeder", robot.feeder.isFeeding() ? "FEEDING" : "idle");</code></pre>
+<p>Put it next to the Indexer line. Hold X: both should read <strong>FEEDING</strong>; let go: both <strong>idle</strong>.</p>
+
+<h3>Step 6: Use it in autonomous</h3>
+<pre><code>robot.indexer.feed();          // shoot: both push pollen
+robot.feeder.feed();
+for (int i = 0; i &lt; 50 &amp;&amp; opModeIsActive(); i++) {   // about 1 second
+    follower.update();         // hold position
+    robot.update();            // actually runs the motor and the servo
+    sleep(20);
+}
+robot.indexer.stop();          // done shooting
+robot.feeder.stop();
+robot.update();                // send the stop right away</code></pre>
+<p>Same rule as the TeleOp: whatever you start together, stop together. And the commands only change flags: the
+motor and servo only move while <code>robot.update()</code> keeps running.</p>
+
+<h3>Step 7: Test</h3>
+<ul>
+  <li><strong>Simulator:</strong> spin up the flywheel, hold <code>X</code> (the X key on the keyboard gamepad), and
+  stored pollen fires. Telemetry shows the Indexer and the Feeder both FEEDING, then both idle when you let go.</li>
+  <li><strong>Real robot:</strong> hands clear. Hold X: the roller should lift pollen <em>up</em>. Going down? Change
+  <code>FORWARD</code> to <code>REVERSE</code>. Telemetry says FEEDING but the motor never turns? Check the
+  configuration name and type; if either is wrong, the try/catch quietly turned the feeder off.</li>
+</ul>
+
+<div class="blk blk-todo">
+  <div class="blk-head">To Do</div>
+  <ul>
+    <li>Follow the seven steps again: you should be able to say what each one is for.</li>
+    <li>Read every code block above until you can say what each line does, out loud.</li>
+    <li>Take the quiz: <strong>14 out of 15</strong> unlocks the full code.</li>
+    <li><strong>Only if your robot has a feeder motor:</strong> add the code, then test it with the steps above.</li>
+  </ul>
+</div>
+
+<hr>
+
+<span class="act" data-action="complete" data-arg="Mark Complete">&#10003; Mark Complete</span>

@@ -1,0 +1,458 @@
+{
+  "title": "Feeder Motor Recipe Quiz",
+  "draw": 15,
+  "pass": 0.93,
+  "intro": "15 questions drawn from a pool of 45. You need 14 out of 15 to unlock the Feeder code. Most questions show code and ask what it does, so read carefully. A few tries is normal.",
+  "questions": [
+    {
+      "q": "What is the FIRST step of the recipe for adding the feeder motor?",
+      "correct": "Add feeder_motor to the Driver Hub configuration",
+      "wrong": [
+        "Write the hold-X block in the TeleOp first",
+        "Add the Feeder line to the telemetry screen",
+        "Call feed() from an autonomous to try it out"
+      ],
+      "explain": "Everything depends on the configuration name: Feeder uses it to find the motor, Robot builds Feeder, the TeleOp uses Robot."
+    },
+    {
+      "q": "How should the feeder be set up in the Driver Hub configuration?",
+      "correct": "As a goBILDA 5202/3/4 series motor",
+      "wrong": [
+        "As a Continuous Rotation Servo, like the Indexer",
+        "As a Servo",
+        "As a REV Touch Sensor"
+      ],
+      "explain": "It's a motor, and the code asks for a DcMotor. The Indexer is the CR servo."
+    },
+    {
+      "q": "hardwareMap.get(DcMotor.class, \"feeder_motor\")  The robot configuration names the motor \"feeder\" instead. What happens when Robot is built?",
+      "correct": "The catch runs, motor stays null, and the feeder never moves",
+      "wrong": [
+        "The code won't compile until the name in Feeder.java is fixed to match",
+        "It finds the motor anyway, because the two names are close enough",
+        "It grabs the Indexer's servo, also named \"feeder\", instead"
+      ],
+      "explain": "Names must match exactly. hardwareMap.get throws, the catch keeps motor null, and update() returns right away every loop."
+    },
+    {
+      "q": "Why does Feeder ask for DcMotor.class, while the Indexer asks for CRServo.class?",
+      "correct": "The feeder is a motor; the Indexer is a CR servo",
+      "wrong": [
+        "DcMotor.class runs faster than CRServo.class does on the hub",
+        "Every subsystem in Robot must ask for a different class",
+        "CRServo.class only works on the Control Hub, not Expansion"
+      ],
+      "explain": "You ask hardwareMap for the type the device really is. A goBILDA motor is a DcMotor; the Indexer's feed wheel is a CRServo."
+    },
+    {
+      "q": "Which part of the recipe is it when you add  subsystems.add(feeder);?",
+      "correct": "Registering it in Robot.java",
+      "wrong": [
+        "Writing the subsystem class",
+        "Mapping the buttons in the TeleOp",
+        "Configuring the hardware"
+      ],
+      "explain": "Step 3: Robot gets a field, builds the subsystem with new, and adds it to the scheduler's list."
+    },
+    {
+      "q": "private static final double STOP_POWER = 0.0;  Why give 0.0 a name at all?",
+      "correct": "\"Stopped\" is a choice you might want to tune later, in one place",
+      "wrong": [
+        "Java can't use the plain number 0.0 inside setPower calls",
+        "static final is what makes the motor brake at zero power",
+        "The Driver Hub reads every constant by its name at INIT"
+      ],
+      "explain": "Some robots hold pollen back with a small reverse like -0.2. With a named constant that's a one-line change."
+    },
+    {
+      "q": "What does static final mean on FEED_POWER? (You met it in the Intake lesson.)",
+      "correct": "One shared value that never changes while the program runs",
+      "wrong": [
+        "The value can be changed live by the driver with a button",
+        "The motor uses this power only when it is final",
+        "The value is read from the Driver Hub at INIT"
+      ],
+      "explain": "final = can't change; static = one copy shared by the class. It's a named tuning number."
+    },
+    {
+      "q": "A team sets  STOP_POWER = -0.2.  What does the feeder do when X is NOT held?",
+      "correct": "Runs gently backwards, holding pollen back",
+      "wrong": [
+        "Stops completely and brakes, the same as 0.0",
+        "Runs forward at 20% power",
+        "Nothing, because STOP_POWER is never used"
+      ],
+      "explain": "update() sends STOP_POWER whenever feeding is false, so -0.2 means a slow reverse."
+    },
+    {
+      "q": "A team sets  FEED_POWER = 0.5.  What changes?",
+      "correct": "The feeder runs at half power while X is held",
+      "wrong": [
+        "The Indexer also runs at half power while X is held",
+        "The feeder only runs every other loop",
+        "The flywheel spins at half speed"
+      ],
+      "explain": "FEED_POWER is the Feeder's own constant. The Indexer has its own FEED_POWER in Indexer.java."
+    },
+    {
+      "q": "private final DcMotor motor;  Why is it private?",
+      "correct": "So only Feeder can touch the motor; everyone else must use commands",
+      "wrong": [
+        "So hardwareMap can't find the motor from other classes",
+        "So the motor runs faster",
+        "So the TeleOp can set the motor's power directly when needed"
+      ],
+      "explain": "Buttons call commands like feed(); they never touch hardware. private makes the compiler enforce that."
+    },
+    {
+      "q": "Why is the feeder's state a boolean (feeding) and not an enum like the Intake's?",
+      "correct": "It only has two choices: feeding or not",
+      "wrong": [
+        "Enums don't work with motors",
+        "booleans make the motor brake",
+        "The Intake lesson said never to use enums again"
+      ],
+      "explain": "Two choices fit a boolean. The Intake had three (FORWARD, OFF, REVERSE), so it needed an enum."
+    },
+    {
+      "q": "private boolean feeding = false;  Why start it false?",
+      "correct": "So the feeder is stopped until a driver asks",
+      "wrong": [
+        "So the constructor can't find the motor",
+        "Because booleans can't start as true",
+        "So the feeder runs as soon as INIT starts, ready to shoot"
+      ],
+      "explain": "Start safe: nothing should move until a driver (or an auto) asks for it."
+    },
+    {
+      "q": "When does the catch block in Feeder's constructor run?",
+      "correct": "When feeder_motor isn't in the robot configuration",
+      "wrong": [
+        "Every time the driver lets go of the X button",
+        "When the motor is already spinning",
+        "When FEED_POWER is set to 1.0"
+      ],
+      "explain": "hardwareMap.get throws an IllegalArgumentException for a missing name. The catch keeps motor null."
+    },
+    {
+      "q": "In the simulator, does the Feeder find a motor named feeder_motor?",
+      "correct": "Yes: the simulator robot has a feeder_motor",
+      "wrong": [
+        "No: the catch always runs in the simulator, so it's off",
+        "Only if the Indexer is removed first",
+        "Only after the first time X is pressed"
+      ],
+      "explain": "The simulator provides feeder_motor, so the motor is found and holding X fires stored pollen."
+    },
+    {
+      "q": "motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);  What does it do?",
+      "correct": "At zero power, the motor stops right away instead of coasting",
+      "wrong": [
+        "The motor always runs at full power, even when X is released",
+        "The motor can only run in reverse",
+        "The motor stops whenever X is pressed, then restarts after"
+      ],
+      "explain": "BRAKE vs FLOAT only matters at zero power: BRAKE resists turning, FLOAT coasts to a stop."
+    },
+    {
+      "q": "Why does a feeder want BRAKE instead of FLOAT?",
+      "correct": "So a ball doesn't keep drifting into the flywheel after X is released",
+      "wrong": [
+        "So the feeder spins faster and pushes more pollen up while feeding",
+        "So the motor can be found by hardwareMap during the INIT step",
+        "So the Indexer stops at exactly the same moment as the feeder"
+      ],
+      "explain": "FLOAT would let the roller coast and maybe push one more ball. BRAKE stops it right away."
+    },
+    {
+      "q": "With STOP_POWER = 0.0 and BRAKE, the driver releases X. What does the roller do?",
+      "correct": "Stops right away",
+      "wrong": [
+        "Coasts for a second, then stops",
+        "Keeps running until the auto ends",
+        "Runs backwards slowly"
+      ],
+      "explain": "update() sends 0.0, and BRAKE makes a motor at zero power stop and hold."
+    },
+    {
+      "q": "motor.setDirection(DcMotor.Direction.FORWARD);  On the real robot the roller pushes pollen DOWN. What's the fix?",
+      "correct": "Change FORWARD to REVERSE once, in the constructor",
+      "wrong": [
+        "Make FEED_POWER and STOP_POWER both negative",
+        "Swap feed() and stop() in the TeleOp",
+        "Use gamepad1.b instead of gamepad1.x"
+      ],
+      "explain": "Fix direction once, in the constructor. Then positive power means \"up\" everywhere else."
+    },
+    {
+      "q": "motor.setPower(STOP_POWER);  Why is this in the constructor?",
+      "correct": "So the feeder starts out stopped at INIT",
+      "wrong": [
+        "So the feeder starts feeding at INIT",
+        "So the motor can be found",
+        "So BRAKE is turned on"
+      ],
+      "explain": "The constructor runs at INIT. Starting at STOP_POWER means nothing moves until someone asks."
+    },
+    {
+      "q": "if (motor != null) { ... }  in the constructor. Why check for null?",
+      "correct": "Without the motor, calling a method on null would crash the OpMode",
+      "wrong": [
+        "A null motor would spin backwards instead of forwards",
+        "The check is what turns BRAKE on for the motor",
+        "It's needed for the code to compile"
+      ],
+      "explain": "If the catch ran, motor is null. Calling setDirection on null throws a NullPointerException."
+    },
+    {
+      "q": "public void feed() { feeding = true; }  What does feed() do?",
+      "correct": "Only changes the flag; update() moves the motor later",
+      "wrong": [
+        "Sets the motor's power to FEED_POWER right away",
+        "Waits until the ball reaches the flywheel",
+        "Starts the Indexer as well"
+      ],
+      "explain": "Commands only change state. The scheduler calls update(), which turns the state into power."
+    },
+    {
+      "q": "Why do Feeder's commands use the same names as the Indexer's (feed, stop, isFeeding)?",
+      "correct": "So the TeleOp and autos treat both mechanisms the same way",
+      "wrong": [
+        "Java requires every subsystem to use exactly these three names",
+        "So the Indexer can call the Feeder's methods",
+        "Because both use the same hardware"
+      ],
+      "explain": "Matching names make the one-button block easy to read: feed() both, stop() both."
+    },
+    {
+      "q": "motor.setPower(feeding ? FEED_POWER : STOP_POWER);  When feeding is false, what power is sent?",
+      "correct": "STOP_POWER",
+      "wrong": [
+        "FEED_POWER",
+        "Nothing; setPower is skipped",
+        "The opposite of FEED_POWER"
+      ],
+      "explain": "The ternary picks the value after the : when the condition is false."
+    },
+    {
+      "q": "Which if/else does the same thing as  motor.setPower(feeding ? FEED_POWER : STOP_POWER);?",
+      "correct": "if (feeding) setPower(FEED_POWER); else setPower(STOP_POWER);",
+      "wrong": [
+        "if (feeding) setPower(STOP_POWER); else setPower(FEED_POWER);",
+        "if (!feeding) setPower(FEED_POWER); else setPower(FEED_POWER);",
+        "if (feeding) setPower(FEED_POWER);  (no else)"
+      ],
+      "explain": "condition ? valueIfTrue : valueIfFalse is a one-line if/else that gives back a value."
+    },
+    {
+      "q": "if (motor == null) { return; }  Why is this at the top of update()?",
+      "correct": "So a robot without the feeder skips update() safely",
+      "wrong": [
+        "So update() runs twice as fast on a robot with a feeder",
+        "So the motor brakes every loop",
+        "So feed() can't be called"
+      ],
+      "explain": "With no motor, there's nothing to power. Returning early avoids calling setPower on null."
+    },
+    {
+      "q": "public class Feeder implements Subsystem  What does implements Subsystem promise?",
+      "correct": "Feeder has an update() that the scheduler can call",
+      "wrong": [
+        "Feeder can only be used in autonomous",
+        "Feeder controls the Indexer through the Subsystem interface",
+        "Feeder must have a FEED_POWER constant"
+      ],
+      "explain": "The scheduler in Robot calls update() on everything in its subsystems list."
+    },
+    {
+      "q": "A team adds the field and  feeder = new Feeder(hardwareMap);  but forgets  subsystems.add(feeder);. What happens?",
+      "correct": "It compiles, telemetry says FEEDING, but the motor never moves",
+      "wrong": [
+        "It won't compile, because the field is never added to Robot",
+        "The feeder runs all the time, even when X is not held",
+        "The Indexer stops working too"
+      ],
+      "explain": "Without subsystems.add, the scheduler never calls Feeder's update(), so the flag changes but no power is sent."
+    },
+    {
+      "q": "A team adds the field  public final Feeder feeder;  but forgets  feeder = new Feeder(hardwareMap);. What happens?",
+      "correct": "It won't compile: a final field must be set",
+      "wrong": [
+        "It compiles and the feeder works anyway, using the default",
+        "The feeder runs at STOP_POWER only",
+        "The motor is found but never registered"
+      ],
+      "explain": "Java requires every final field to get a value in the constructor."
+    },
+    {
+      "q": "Why is the Robot field declared  public final Feeder feeder;  (public)?",
+      "correct": "So the TeleOp and autos can call robot.feeder.feed()",
+      "wrong": [
+        "So hardwareMap can find the motor when Robot is built",
+        "So the motor brakes",
+        "So the Indexer can call it"
+      ],
+      "explain": "robot.feeder is how the TeleOp reaches the subsystem's commands."
+    },
+    {
+      "q": "This robot has both. What should Robot.java contain?",
+      "correct": "Both the Indexer and the Feeder, each with subsystems.add",
+      "wrong": [
+        "Only the Feeder, replacing the Indexer",
+        "Only the Indexer, whose update() also runs the feeder motor",
+        "The Feeder inside the Indexer class"
+      ],
+      "explain": "Two mechanisms, two subsystems, both registered with the scheduler."
+    },
+    {
+      "q": "if (gamepad1.x) { robot.indexer.feed(); robot.feeder.feed(); } else { robot.indexer.stop(); robot.feeder.stop(); }  What happens while X is held?",
+      "correct": "Both the Indexer and the feeder push pollen",
+      "wrong": [
+        "Only the Indexer runs, because it is called first",
+        "Only the feeder runs",
+        "They take turns, one loop each"
+      ],
+      "explain": "Both commands run every loop while X is down, so both flags are true."
+    },
+    {
+      "q": "Same block. The driver lets go of X. What happens on the next loop?",
+      "correct": "Both stop",
+      "wrong": [
+        "The Indexer stops, the feeder keeps going",
+        "Both keep running until X is pressed again",
+        "The feeder stops, the Indexer keeps going"
+      ],
+      "explain": "The else runs, calling stop() on both."
+    },
+    {
+      "q": "A student writes  if (gamepad1.x) robot.indexer.feed(); robot.feeder.feed();  with no braces and no else. What happens?",
+      "correct": "The feeder feeds every loop, X or not",
+      "wrong": [
+        "Both feed only while X is held, like before",
+        "It won't compile without braces around both lines",
+        "Neither ever feeds"
+      ],
+      "explain": "Without braces, the if controls only the next statement. robot.feeder.feed() runs every loop regardless of X."
+    },
+    {
+      "q": "A student forgets  robot.feeder.stop();  in the else. What happens after the first press of X?",
+      "correct": "The feeder keeps running forever; the Indexer stops normally",
+      "wrong": [
+        "Both stop normally when X is released, because the Indexer stops",
+        "The code won't compile",
+        "The Indexer keeps running forever"
+      ],
+      "explain": "Nothing ever sets feeding back to false, so the feeder keeps getting FEED_POWER."
+    },
+    {
+      "q": "Why does the hold-X block NOT need edge detection?",
+      "correct": "Holding repeats feed() every loop, and repeating it changes nothing",
+      "wrong": [
+        "Edge detection only works with the A button, not with X",
+        "X is read only once per match",
+        "Edge detection makes motors brake"
+      ],
+      "explain": "Edge detection is for taps that toggle. A hold button simply means \"feed while down\"."
+    },
+    {
+      "q": "A student uses edge detection:  if (pressedX) { feed both }  with no else. What happens?",
+      "correct": "One tap starts both feeding, and nothing ever stops them",
+      "wrong": [
+        "Both feed only while X is held",
+        "Both feed for exactly one loop, then stop on their own",
+        "Neither ever starts"
+      ],
+      "explain": "pressedX is true for one loop, which sets the flags. Nothing calls stop(), so they stay true."
+    },
+    {
+      "q": "Does the order matter:  robot.feeder.feed(); robot.indexer.feed();  instead of the other way?",
+      "correct": "No: they only set flags; robot.update() moves both together",
+      "wrong": [
+        "Yes: whichever is called first gets more power that loop",
+        "Yes: the second call is ignored until the next loop runs",
+        "Yes: the feeder must always be commanded before the Indexer"
+      ],
+      "explain": "Commands only change state. The hardware is updated later, together, by robot.update()."
+    },
+    {
+      "q": "Why doesn't the Indexer's feed() just call robot.feeder.feed() itself?",
+      "correct": "Each subsystem owns only its own hardware; the TeleOp coordinates them",
+      "wrong": [
+        "Java doesn't allow one subsystem class to call another class",
+        "The Indexer runs on a separate thread, so it can't reach it",
+        "It would make the feeder brake"
+      ],
+      "explain": "Keeping subsystems independent means each one can be tested and reused alone. The TeleOp decides they work together."
+    },
+    {
+      "q": "The old TeleOp lines were  if (gamepad1.x) robot.indexer.feed(); else robot.indexer.stop();. What should you do with them?",
+      "correct": "Replace them with the new block that commands both subsystems",
+      "wrong": [
+        "Keep them and add a second identical block below",
+        "Delete them; the Feeder controls the Indexer now",
+        "Move them into Feeder.java"
+      ],
+      "explain": "One block keeps the two in sync. The new block already includes the Indexer's feed() and stop()."
+    },
+    {
+      "q": "Telemetry shows  Indexer: FEEDING  and  Feeder: idle  while X is held. Most likely cause?",
+      "correct": "robot.feeder.feed() is missing from the if branch",
+      "wrong": [
+        "The feeder_motor name is wrong in the configuration",
+        "BRAKE is turned on",
+        "STOP_POWER is 0.0"
+      ],
+      "explain": "isFeeding() reports the flag. If it says idle while X is held, feed() was never called on the feeder."
+    },
+    {
+      "q": "telemetry.addData(\"Feeder\", robot.feeder.isFeeding() ? \"FEEDING\" : \"idle\");  X is NOT held. What does it show?",
+      "correct": "Feeder : idle",
+      "wrong": [
+        "Feeder : FEEDING",
+        "Feeder : false",
+        "Feeder : 0.0"
+      ],
+      "explain": "isFeeding() is false, so the ternary picks \"idle\"."
+    },
+    {
+      "q": "Telemetry says  Feeder: FEEDING  but the real motor never turns. Which is a likely cause?",
+      "correct": "The configuration name or type is wrong, so the motor is null",
+      "wrong": [
+        "isFeeding() returns the wrong value when the motor is moving",
+        "BRAKE keeps the motor from ever turning, even at full power",
+        "FEED_POWER is 1.0"
+      ],
+      "explain": "The flag changed (telemetry shows it), but with motor null, update() returns before sending power."
+    },
+    {
+      "q": "In an auto:  robot.indexer.feed(); robot.feeder.feed(); sleep(1000); robot.indexer.stop(); robot.feeder.stop();  (no robot.update()). What happens?",
+      "correct": "Nothing moves: no robot.update() ran while feeding",
+      "wrong": [
+        "Both feed for one second, then both stop as planned",
+        "Only the Indexer feeds",
+        "The auto won't compile"
+      ],
+      "explain": "Commands only set flags. update() sends power, and nothing called robot.update() during the sleep."
+    },
+    {
+      "q": "Why does the auto's shooting loop call robot.update() every time around?",
+      "correct": "So the motor and servo actually get their power while feeding",
+      "wrong": [
+        "So the flywheel stops between shots and saves the battery",
+        "So the feeder flag resets back to false every single loop",
+        "So the auto ends sooner"
+      ],
+      "explain": "The scheduler applies each subsystem's state. Waiting without robot.update() means nothing moves."
+    },
+    {
+      "q": "Why is there a  robot.update();  right after stopping both in the auto?",
+      "correct": "To send the stop to the hardware right away",
+      "wrong": [
+        "To start feeding again for the next shot in the auto",
+        "To reset FEED_POWER",
+        "Because stop() needs to be called twice"
+      ],
+      "explain": "stop() only changes the flags. robot.update() makes the motor and servo actually stop now."
+    }
+  ]
+}

@@ -254,6 +254,20 @@
       "description": "The step-by-step recipe for adding ANY new mechanism: configure it, write the subsystem, register it in Robot, map a button, show telemetry, use it in auto. Worked example: two mirror-mounted CR servos that spin together, tapped on and off with D-pad down. An ALTERNATIVE to the Extractor Arm lesson: build one, not both. Score 14 of 15 to unlock the code.",
       "quiz": true,
       "reward": true
+    },
+    {
+      "id": "21_feeder_motor",
+      "title": "Adding a Subsystem: The Recipe Again (Feeder Motor)",
+      "tier": "specialized",
+      "requires": [
+        "feeder_motor"
+      ],
+      "code": false,
+      "html": true,
+      "folder": "21_feeder_motor",
+      "description": "The recipe again, on a goBILDA feeder motor that lifts pollen to the Indexer: a STOP_POWER constant, BRAKE at zero power, and ONE button running TWO subsystems at once (hold X: Indexer and feeder both feed). Works in the simulator. Score 14 of 15 to unlock the code.",
+      "quiz": true,
+      "reward": true
     }
   ]
 }

@@ -1,0 +1,112 @@
+<p>Add these pieces to your code package <strong>only if your robot has a feeder motor</strong> alongside its Indexer.
+(Thanks to the try/catch, the code is safe on a robot without the motor, and in the simulator holding X fires stored
+pollen with both subsystems feeding.)</p>
+
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 1. New file: <code>Feeder.java</code></span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>package org.firstinspires.ftc.teamcode;
+
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+
+/*
+ * Feeder -- the second stage of the ball path: a goBILDA motor with a roller that lifts stored pollen
+ * up toward the Indexer. It runs TOGETHER with the Indexer: hold X and both feed.
+ *
+ * Driver Hub configuration: a goBILDA 5202/3/4 series motor named  feeder_motor
+ */
+public class Feeder implements Subsystem {
+
+    private static final double FEED_POWER = 1.0;   // full speed while feeding
+    private static final double STOP_POWER = 0.0;   // power when NOT feeding (try -0.2 to hold pollen back)
+
+    private final DcMotor motor;      // null if this robot has no feeder motor
+    private boolean feeding = false;  // does the driver WANT it feeding?
+
+    public Feeder(HardwareMap hardwareMap) {
+        DcMotor found = null;
+        try {
+            found = hardwareMap.get(DcMotor.class, "feeder_motor");
+        } catch (IllegalArgumentException e) {
+            found = null;                  // not configured: run without a feeder
+        }
+        motor = found;
+        if (motor != null) {
+            motor.setDirection(DcMotor.Direction.FORWARD);                  // REVERSE if it pushes pollen down
+            motor.setZeroPowerBehavior(DcMotor.ZeroPowerBehavior.BRAKE);    // stop right away at zero power
+            motor.setPower(STOP_POWER);    // start stopped
+        }
+    }
+
+    /** Start feeding. Only changes the flag -- update() moves the motor. */
+    public void feed() { feeding = true; }
+
+    /** Stop feeding. */
+    public void stop() { feeding = false; }
+
+    /** True while feeding -- for telemetry. */
+    public boolean isFeeding() { return feeding; }
+
+    @Override
+    public void update() {
+        if (motor == null) {
+            return;                                  // no feeder on this robot
+        }
+        motor.setPower(feeding ? FEED_POWER : STOP_POWER);
+    }
+}</code></pre>
+</div>
+
+<div class="blk blk-code">
+  <div class="blk-head"><span>2. In <code>Robot.java</code> (keep the Indexer too)</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>    // with the other subsystem fields:
+    public final Feeder feeder;
+
+    // in the constructor, with the other subsystems:
+    feeder = new Feeder(hardwareMap);
+    subsystems.add(feeder);</code></pre>
+</div>
+
+<div class="blk blk-code">
+  <div class="blk-head"><span>3. In your TeleOp (<code>MecanumDrive.java</code>), <strong>replace</strong> the two Indexer lines in the <code>Indexer : Loop</code> section</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>            // Hold X: the Indexer AND the feeder push pollen together. Let go: both stop.
+            if (gamepad1.x) {
+                robot.indexer.feed();
+                robot.feeder.feed();
+            } else {
+                robot.indexer.stop();
+                robot.feeder.stop();
+            }</code></pre>
+</div>
+
+<div class="blk blk-code">
+  <div class="blk-head"><span>4. In your TeleOp, with the other telemetry (next to the Indexer line)</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>            telemetry.addData("Feeder", robot.feeder.isFeeding() ? "FEEDING" : "idle");</code></pre>
+</div>
+
+<div class="blk blk-code">
+  <div class="blk-head"><span>5. In an auto, e.g. inside a Path Capture action block where you shoot</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>        robot.indexer.feed();          // shoot: both push pollen
+        robot.feeder.feed();
+        for (int i = 0; i &lt; 50 &amp;&amp; opModeIsActive(); i++) {   // about 1 second
+            follower.update();         // hold position
+            robot.update();            // actually runs the motor and the servo
+            sleep(20);
+        }
+        robot.indexer.stop();          // done shooting
+        robot.feeder.stop();
+        robot.update();                // send the stop right away</code></pre>
+</div>
+
+<div class="blk blk-hint">
+  <div class="blk-head">Make it yours</div>
+  <ul>
+    <li><strong>Configuration:</strong> a goBILDA 5202/3/4 series motor named <code>feeder_motor</code>.</li>
+    <li><strong>Pushing pollen down?</strong> Change <code>FORWARD</code> to <code>REVERSE</code> in the constructor.</li>
+    <li><strong>Pollen creeping into the flywheel between shots?</strong> Set <code>STOP_POWER</code> to a small reverse,
+    like <code>-0.2</code>.</li>
+    <li><strong>Too fast?</strong> Lower <code>FEED_POWER</code> (try 0.7). The Indexer has its own
+    <code>FEED_POWER</code> in <code>Indexer.java</code>.</li>
+    <li><strong>Two drivers?</strong> Use <code>gamepad2.x</code> so the second driver shoots.</li>
+  </ul>
+</div>
