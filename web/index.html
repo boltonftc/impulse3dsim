@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.57';
+    window.APP_VERSION = '2.8.58';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -3573,12 +3573,15 @@
       new THREE.Vector3( 0.020, 0.06, -0.02),
     ];
     const INITIAL_FIELD_BALLS = 11;
+    let debugStorageLog = false; try { debugStorageLog = localStorage.getItem('impulse.debug.storage') === '1'; } catch (e) {}
     function debugStorageState(a, reason = '') {
       const stored = a.stored;
       const nField = balls.filter(b => b.state === 'field').length;
       const nFlight = balls.length - nField;
       const text = `[${a.name}] storage=${stored.length}/${STORAGE_CAPACITY} field=${nField} flight=${nFlight} queue=${stored.map(s => s.type[0]).join('') || '-'} captureCd=${a.captureCd.toFixed(2)} reason=${reason || 'ok'}`;
-      console.log('[storage]', text);
+      // per-frame intake chatter drowned out real problems in the console; the Pit readout below always shows it.
+      // Turn the console copy back on with:  localStorage.setItem('impulse.debug.storage', '1')
+      if (debugStorageLog) console.log('[storage]', text);
       const pitTele = document.getElementById('pit-tele');
       if (pitTele && a.slot === 0) pitTele.textContent = text;   // the pit test-stand readout follows the red robot
       return text;
