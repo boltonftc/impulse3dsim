@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.51';
+    window.APP_VERSION = '2.8.52';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -1147,6 +1147,16 @@
       <span style="display:flex;flex-direction:column;gap:4px">
         <span id="envlist" class="envlist">loading…</span>
         <span id="env-note" class="env-note" hidden>↻ <a href="#" id="env-reload">Reload</a> to apply the active target to the simulator.</span>
+      </span>
+    </div>
+    <div class="row" style="align-items:flex-start">
+      <span>robot tuning</span>
+      <span style="display:flex;flex-direction:column;gap:4px;font-size:.8rem">
+        <span style="font-size:.72rem;color:#9fb3d1">Shooter physics for package <b id="tun-pkg">&ndash;</b>. Match it to your real robot. Saved with the package (<code>sim_tuning.json</code>), pushed and pulled with GitHub.</span>
+        <label title="How fast a piece leaves the flywheel at a given RPM. Real flywheels differ (wheel size, compression, hood): raise it if your real robot scores at an RPM where the sim falls short.">launch speed <input type="range" id="tun-launchSpeedScale" value="1" min="0.5" max="3" step="0.05" style="vertical-align:middle"> <span id="tun-launchSpeedScale-v"></span></label>
+        <label title="How fast the feeder pushes stored pieces into the flywheel. Time a real burst: 4 pieces in 0.4 s is about 0.13 s between shots.">feed rate <input type="range" id="tun-feedRateScale" value="1" min="0.5" max="3" step="0.05" style="vertical-align:middle"> <span id="tun-feedRateScale-v"></span></label>
+        <label title="How much flywheel speed each shot takes. Your flywheel code has to win it back before the next shot -- log getRpm() during a real burst to measure the dip.">RPM loss per shot <input type="range" id="tun-rpmLossPerShot" value="0.16" min="0" max="0.3" step="0.01" style="vertical-align:middle"> <span id="tun-rpmLossPerShot-v"></span></label>
+        <span><button id="tun-reset" title="Back to the simulator's defaults">Defaults</button></span>
       </span>
     </div>
     <div style="font-size:.72rem;color:#9fb3d1">Free view: drag to orbit · wheel to zoom · middle/Shift-drag to pan &nbsp;·&nbsp; <kbd>W/A/S/D</kbd> drive+strafe &nbsp;<kbd>Q/E</kbd> turn &nbsp;<kbd>Space</kbd> auto/manual</div>
@@ -3906,13 +3916,35 @@
     // 600-2400us range gives ~367 deg and setPwmRange(500, 2500) opens the full ~407. 0.5 = forward, higher = CCW.
     const TURRET_RANGE_DEG = 407;
     const turretYawRad = p => (Math.max(0, Math.min(1, p == null ? 0.5 : p)) - 0.5) * TURRET_RANGE_DEG * Math.PI / 180;
+    // Per-package ROBOT tuning of the shooter physics (Settings > robot tuning), saved with the package as
+    // sim_tuning.json (zip + GitHub). Each alliance uses the tuning of the package loaded on ITS Driver Hub;
+    // a package without tuning gets the defaults, which are the sim's original behavior.
+    const TUNING_FILE = 'sim_tuning.json';
+    const TUNING = {
+      launchSpeedScale: { def: 1.0,  min: 0.5, max: 3.0 },    // exit speed per RPM, x the sim's default
+      feedRateScale:    { def: 1.0,  min: 0.5, max: 3.0 },    // shots per second while feeding, x default (0.30 s apart)
+      rpmLossPerShot:   { def: 0.16, min: 0.0, max: 0.30 },   // fraction of flywheel RPM one pollen takes (nectar x1.75)
+    };
+    function cleanTuning(o){
+      const t = {};
+      for (const [k, s] of Object.entries(TUNING)) {
+        const v = Number(o && o[k]);
+        t[k] = Number.isFinite(v) ? Math.max(s.min, Math.min(s.max, v)) : s.def;
+      }
+      return t;
+    }
+    function tuningOf(a){
+      const p = a && a.loaded && store.packages[a.loaded.name];
+      return cleanTuning(p && p.tuning);
+    }
     function fireShot(a) {                                          // FIFO queue: oldest stored piece leaves first
       const H = handleOf(a);
       if (!H.muzzle) return;
       const item = dequeueStored(a);
       if (item === null) { console.log('no game pieces stored'); return; }
       const type = item.type;
-      const exit = (a.sh.rpm / SH.NOMINAL_RPM) * SH.NOMINAL_EXIT;
+      const tun = tuningOf(a);
+      const exit = (a.sh.rpm / SH.NOMINAL_RPM) * SH.NOMINAL_EXIT * tun.launchSpeedScale;
       // Flywheel not spun up (the indexer lesson, before the flywheel exists): the piece just dribbles
       // out the front instead of launching -- the intended pre-flywheel behavior.
       if (exit < 0.5) { expelPiece(a, item, 1); return; }
@@ -3924,7 +3956,7 @@
       const dir = new THREE.Vector3(wh.x*ce, se, wh.z*ce);
       const pos = H.muzzle.getWorldPosition(new THREE.Vector3()).addScaledVector(dir, 0.12);
       spawnBall(pos, dir, exit * (type === 'nectar' ? 0.7 : 1.0), item);   // heavier nectar leaves slower -> falls short of the raised cell
-      a.sh.rpm *= (type === 'nectar' ? 0.72 : 0.84);               // RPM sag from energy transfer (bigger for nectar)
+      a.sh.rpm *= 1 - tun.rpmLossPerShot * (type === 'nectar' ? 1.75 : 1);   // RPM sag from energy transfer (bigger for nectar)
     }
     function stepFlight(dt) {
       // in-flight balls: quadratic drag impulse + sync mesh; cull when landed/out of bounds (field-global)
@@ -4008,7 +4040,7 @@
       // Reverse power (e.g. a gentle hold-back when not feeding) pulls pieces away from the flywheel: no shot.
       const feeding = M && M.feeder > 0.15;
       a.sh.feedCd -= dt;
-      if (feeding && a.stored.length > 0 && a.sh.feedCd <= 0) { fireShot(a); a.sh.feedCd = 0.30; }
+      if (feeding && a.stored.length > 0 && a.sh.feedCd <= 0) { fireShot(a); a.sh.feedCd = 0.30 / tuningOf(a).feedRateScale; }
       else if (!feeding) a.sh.feedCd = 0;
       // storage visual: keep the queue inside the robot turret volume, behind the intake, below the flywheel
       for (let i = 0; i < STORAGE_CAPACITY; i++) {
@@ -4433,6 +4465,37 @@
       return true;
     }
     const progressFileText = p => JSON.stringify({ lessons: (p.progress && p.progress.lessons) || {}, quiz: (p.progress && p.progress.quiz) || {} }, null, 2);
+    const tuningFileText = p => JSON.stringify(cleanTuning(p.tuning), null, 2);
+    function parseTuningFile(text){ try { return cleanTuning(JSON.parse(text)); } catch(e){ return null; } }
+    // Settings > robot tuning: sliders edit the CURRENT package's tuning; any Driver Hub running that package
+    // picks the change up on its next shot (no re-INIT needed).
+    function tuningReadouts(t){
+      const set = (k, s) => { const el = document.getElementById('tun-' + k + '-v'); if (el) el.textContent = s; };
+      const ms = 3000 / SH.NOMINAL_RPM * SH.NOMINAL_EXIT * t.launchSpeedScale;
+      set('launchSpeedScale', t.launchSpeedScale.toFixed(2) + '× · 3000 RPM → ' + ms.toFixed(1) + ' m/s');
+      set('feedRateScale', t.feedRateScale.toFixed(2) + '× · ' + (0.30 / t.feedRateScale).toFixed(2) + ' s between shots');
+      set('rpmLossPerShot', Math.round(t.rpmLossPerShot * 100) + '% per pollen (' + Math.round(t.rpmLossPerShot * 175) + '% nectar)');
+    }
+    function renderTuning(){
+      const p = curPkg(), t = cleanTuning(p && p.tuning);
+      const name = document.getElementById('tun-pkg'); if (name) name.textContent = store.current || '–';
+      for (const k of Object.keys(TUNING)) { const el = document.getElementById('tun-' + k); if (el) { el.value = t[k]; el.disabled = !p; } }
+      tuningReadouts(t);
+    }
+    for (const k of Object.keys(TUNING)) {
+      const el = document.getElementById('tun-' + k);
+      if (el) el.addEventListener('input', () => {
+        const p = curPkg(); if (!p) return;
+        p.tuning = cleanTuning({ ...cleanTuning(p.tuning), [k]: Number(el.value) });
+        saveStore(); tuningReadouts(p.tuning);
+      });
+    }
+    { const rb = document.getElementById('tun-reset');
+      if (rb) rb.addEventListener('click', () => {
+        const p = curPkg(); if (!p) return;
+        p.tuning = cleanTuning(null);   // keep the defaults ON the package so the next push overwrites any old file
+        saveStore(); renderTuning();
+      }); }
     function parseProgressFile(text){
       let o; try { o = JSON.parse(text); } catch(e){ return null; }
       if (!o || typeof o !== 'object') return null;
@@ -4955,7 +5018,7 @@
       }
     }
 
-    function renderAll(){ if (bindProgress()) refreshLessonProgressUI(); renderPkgSel(); renderFileTabs(); const p = curPkg(); editorFile = p ? p.active : null; setEditorDoc(p ? p.files[p.active] : ''); syncPitOp(); if (typeof renderPitOps === 'function') renderPitOps(); for (const al of [alliances.red, alliances.blue]){ renderHubCode(al); renderHubOps(al); updateLoadState(al); } refreshPodBanner(); }
+    function renderAll(){ if (bindProgress()) refreshLessonProgressUI(); renderPkgSel(); renderFileTabs(); const p = curPkg(); editorFile = p ? p.active : null; setEditorDoc(p ? p.files[p.active] : ''); syncPitOp(); if (typeof renderPitOps === 'function') renderPitOps(); for (const al of [alliances.red, alliances.blue]){ renderHubCode(al); renderHubOps(al); updateLoadState(al); } refreshPodBanner(); renderTuning(); }
 
     function renderPkgSel(){
       const sel = document.getElementById('pkgsel');
@@ -5064,6 +5127,7 @@
       const files = { ...p.files };
       files['package.json'] = JSON.stringify({ name: store.current, package: 'org.firstinspires.ftc.teamcode', files: Object.keys(p.files) });
       files[PROGRESS_FILE] = progressFileText(p);
+      if (p.tuning) files[TUNING_FILE] = tuningFileText(p);
       download(store.current + '.zip', zipStore(files));
     });
     document.getElementById('pkgimport').addEventListener('click', () => document.getElementById('pkgfile').click());
@@ -5073,17 +5137,19 @@
         const entries = await unzip(new Uint8Array(await file.arrayBuffer()));
         const files = {};
         let pkgName = file.name.replace(/\.zip$/i, '');
-        let progress = null;
+        let progress = null, tuning = null;
         for (const [name, content] of Object.entries(entries)) {
           const base = name.split('/').pop();
           if (base === 'package.json') { try { const m = JSON.parse(content); if (m.name) pkgName = m.name; } catch(_){} continue; }
           if (base === PROGRESS_FILE) { progress = parseProgressFile(content); continue; }
+          if (base === TUNING_FILE) { tuning = parseTuningFile(content); continue; }
           if (base.endsWith('.java')) files[base] = content;
         }
         if (!Object.keys(files).length) { alert('No .java files found in that zip.'); return; }
         if (store.packages[pkgName] && !confirm('Replace existing package "' + pkgName + '"?')) return;
-        // an older zip without progress keeps the replaced package's results
-        store.packages[pkgName] = { files, active: Object.keys(files)[0], progress: progress || (store.packages[pkgName] || {}).progress };
+        // an older zip without progress/tuning keeps the replaced package's
+        const old = store.packages[pkgName] || {};
+        store.packages[pkgName] = { files, active: Object.keys(files)[0], progress: progress || old.progress, tuning: tuning || old.tuning };
         store.current = pkgName; selectedFqn = ''; saveStore(); renderAll();
       } catch (err) {
         alert('Import failed: ' + err);
@@ -5275,16 +5341,22 @@
           files[name] = blob.encoding === 'base64' ? ghDecodeB64(blob.content) : (blob.content || '');
           shas[name] = e.sha;
         }
-        let progress = null;
+        let progress = null, tuning = null;
         const progEntry = (tree.tree || []).find(e => e.type === 'blob' && e.path === PROGRESS_FILE);
         if (progEntry){
           const pb = await ghApi('/repos/' + repo + '/git/blobs/' + progEntry.sha, {}, token);
           progress = parseProgressFile(pb.encoding === 'base64' ? ghDecodeB64(pb.content) : (pb.content || ''));
         }
+        const tunEntry = (tree.tree || []).find(e => e.type === 'blob' && e.path === TUNING_FILE);
+        if (tunEntry){
+          const tb = await ghApi('/repos/' + repo + '/git/blobs/' + tunEntry.sha, {}, token);
+          tuning = parseTuningFile(tb.encoding === 'base64' ? ghDecodeB64(tb.content) : (tb.content || ''));
+        }
         const choice = ghResolveName(branch);   // package name == branch (renamed on collision/protected)
         if (!choice){ ghStat('cancelled'); return; }
-        // a branch pushed before progress sync keeps the overwritten package's results
-        store.packages[choice.name] = { files, active: Object.keys(files)[0], progress: progress || (store.packages[choice.name] || {}).progress,
+        // a branch pushed before progress/tuning sync keeps the overwritten package's
+        const old = store.packages[choice.name] || {};
+        store.packages[choice.name] = { files, active: Object.keys(files)[0], progress: progress || old.progress, tuning: tuning || old.tuning,
           ghBase: { repo, branch, commit: headSha, blobs: shas } };   // what we pulled, for the overwrite guard on push
         store.current = choice.name; selectedFqn = ''; saveStore(); renderAll();
         ghStat('pulled ' + Object.keys(files).length + ' file(s) → "' + choice.name + '"');
@@ -5306,6 +5378,7 @@
         const files = Object.assign({}, p.files);
         files['package.json'] = JSON.stringify({ name: branch, package: 'org.firstinspires.ftc.teamcode', files: Object.keys(p.files) }, null, 2);
         files[PROGRESS_FILE] = progressFileText(p);
+        if (p.tuning) files[TUNING_FILE] = tuningFileText(p);
         // resolve the target branch head; if it's missing, base a new branch off the repo default
         let baseCommit = null, baseTree = null, refExists = true;
         try { const ref = await ghApi('/repos/' + repo + '/git/ref/heads/' + encodeURIComponent(branch), {}, token); baseCommit = ref.object.sha; }
