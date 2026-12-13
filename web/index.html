@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.52';
+    window.APP_VERSION = '2.8.53';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -4354,13 +4354,20 @@
       updateCeremony(rawDt);
 
       const frozen = match.running && match.state === 'XION';   // robots STOPPED during the AUTO->TELEOP transition
-      if (!frozen) { driveBody(robot, sim); driveBody(robotBlue, alliances.blue); }
 
+      // Real-time physics: advance the world by the real elapsed time (dt), not a fixed 1/60 s per frame.
+      // Rapier's default steps 1/60 s every call, so physics ran 0.5x on a 30 fps laptop and 2-2.4x on a
+      // 120/144 Hz screen. Split dt into steps of at most 1/60 s so a 60 Hz machine behaves exactly as before.
+      const nSteps = Math.max(1, Math.ceil(dt * 60 - 1e-6));
+      world.timestep = dt / nSteps;
       const t0 = performance.now();
-      world.step();
+      for (let i = 0; i < nSteps; i++) {
+        if (!frozen) { driveBody(robot, sim); driveBody(robotBlue, alliances.blue); }
+        world.step();
+        if (frozen) { for (const b of [robot, robotBlue]) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
+        else { clampToCommand(robot, sim); clampToCommand(robotBlue, alliances.blue); }
+      }
       const stepMs = performance.now() - t0;
-      if (frozen) { for (const b of [robot, robotBlue]) { b.setLinvel({ x: 0, y: 0, z: 0 }, true); b.setAngvel({ x: 0, y: 0, z: 0 }, true); } }
-      else { clampToCommand(robot, sim); clampToCommand(robotBlue, alliances.blue); }
 
       syncRobot(robot, mainRobot, sim, dt);
       syncRobot(robotBlue, blueRobot, alliances.blue, dt);
