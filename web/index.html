@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.56';
+    window.APP_VERSION = '2.8.57';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -1158,6 +1158,7 @@
         <label title="How much flywheel speed each shot takes. Your flywheel code has to win it back before the next shot -- log getRpm() during a real burst to measure the dip.">RPM loss per shot <input type="range" id="tun-rpmLossPerShot" value="0.16" min="0" max="0.3" step="0.01" style="vertical-align:middle"> <span id="tun-rpmLossPerShot-v"></span></label>
         <label title="Launch angle above horizontal with the hood at its default spot. A robot with no hood code always launches at this angle; a hood still aims up and down around it. Measure your real robot's exit angle.">launch angle <input type="range" id="tun-launchAngleDeg" value="77" min="55" max="80" step="0.5" style="vertical-align:middle"> <span id="tun-launchAngleDeg-v"></span></label>
         <label title="The extractor servo value that puts YOUR arm fully down (use the DEPLOYED number from your Extractor code / Extractor Calibrate). Up stays at 0.10. The sim swings the arm proportionally between them.">extractor down position <input type="range" id="tun-extractorDownPos" value="0.75" min="0" max="1" step="0.01" style="vertical-align:middle"> <span id="tun-extractorDownPos-v"></span></label>
+        <label title="How fast the robot really drives. Real mecanum robots lose speed to roller slip and friction. From a video of a full-power run, count the time across 3 tiles (72 in -- the tile seams are your ruler) and slide until the readout matches. Scales driving, strafing and turning together.">drive speed <input type="range" id="tun-driveSpeedScale" value="1" min="0.4" max="1.2" step="0.01" style="vertical-align:middle"> <span id="tun-driveSpeedScale-v"></span></label>
         <span><button id="tun-reset" title="Back to the simulator's defaults">Defaults</button></span>
       </span>
     </div>
@@ -3962,6 +3963,7 @@
       rpmLossPerShot:   { def: 0.16, min: 0.0, max: 0.30 },   // fraction of flywheel RPM one pollen takes (nectar x1.75)
       launchAngleDeg:   { def: 77,   min: 55,  max: 80 },     // launch angle (deg above horizontal) at the default hood position
       extractorDownPos: { def: 0.75, min: 0.0, max: 1.0 },    // extractor servo value that means FULLY DOWN on this robot
+      driveSpeedScale:  { def: 1.0,  min: 0.4, max: 1.2 },    // robot speed (drive/strafe/turn) x the sim's ideal 312 RPM drive
     };
     function cleanTuning(o){
       const t = {};
@@ -4246,6 +4248,10 @@
         vx = fin(vx) ? vx : 0; vy = fin(vy) ? vy : 0; omega = fin(omega) ? omega : 0;
       }
       a.cmd.vx = vx; a.cmd.vy = vy; a.cmd.omega = omega;
+      // robot tuning: real mecanum drives lose speed to roller slip, friction and weight -- scale the
+      // sim robot's speed (drive, strafe and turn alike) to match a video of the real robot
+      const k = tuningOf(a).driveSpeedScale;
+      if (k !== 1) { a.cmd.vx *= k; a.cmd.vy *= k; a.cmd.omega *= k; }
     }
     function Java_sim_OpModeHost_mech(lib, slot, intake, feeder, shooter, hood, dump, turret, extractor){
       const a = sel(slot); a.calls++;
@@ -4600,6 +4606,9 @@
       set('rpmLossPerShot', Math.round(t.rpmLossPerShot * 100) + '% per pollen (' + Math.round(t.rpmLossPerShot * 175) + '% nectar)');
       set('launchAngleDeg', t.launchAngleDeg.toFixed(1) + '° above horizontal');
       set('extractorDownPos', t.extractorDownPos.toFixed(2) + ' = fully down (0.10 = up)');
+      // ideal 312 RPM drive on 4 in wheels: 65.3 in/s top speed, 4.67 rad/s spin (r / (lx+ly) x wheel speed)
+      const ips = 65.3 * t.driveSpeedScale, spin = 2 * Math.PI / (4.67 * t.driveSpeedScale);
+      set('driveSpeedScale', t.driveSpeedScale.toFixed(2) + '× · ' + ips.toFixed(0) + ' in/s · 3 tiles (72 in) in ' + (72 / ips).toFixed(2) + ' s · 360° spin in ' + spin.toFixed(2) + ' s');
     }
     function renderTuning(){
       const p = curPkg(), t = cleanTuning(p && p.tuning);
