@@ -21,7 +21,18 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.59';
+    window.APP_VERSION = '2.8.60';
+    // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
+    // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
+    // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
+    // by the time between updates, and dt = 0 gives 0 x Infinity = NaN in its translational integral, which
+    // then silently zeroes the drive power for the rest of the path ("Busy : true" but the robot sits still).
+    // Must run before the Java runtime (CheerpJ) loads, so it lives in this first script.
+    (function () {
+      var p = window.performance; if (!p || !p.now) return;
+      var raw = p.now.bind(p), last = -Infinity;
+      p.now = function () { var t = raw(); last = t > last ? t : last + 0.001; return last; };   // +1 us if unchanged (Java rounds to whole us)
+    })();
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
