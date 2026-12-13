@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.58';
+    window.APP_VERSION = '2.8.59';
     // Capture the browser's install prompt as early as possible so the top-bar button can trigger it.
     window.__installPrompt = null;
     window.addEventListener('beforeinstallprompt', function (e) {
@@ -4245,6 +4245,7 @@
     }
     function Java_sim_OpModeHost_publish(lib, slot, vx, vy, omega){
       const a = sel(slot); a.calls++;
+      a.lastPublishT = performance.now();
       if (!fin(vx) || !fin(vy) || !fin(omega)) {
         physWarn('cmd' + (slot|0), 'robot ' + (slot|0) + ' drive command was not a number (vx=' + vx + ' vy=' + vy + ' turn=' + omega
           + ') -- treated as 0. A drive motor power is NaN/Infinity: check the drive/path code.');
@@ -4272,7 +4273,36 @@
     function Java_sim_OpModeHost_simFlywheelTicks(lib, slot){ return (bySlot[slot|0].sh.rpm / 60) * SH.CPR; }
     const teleEl = document.getElementById('tele');
     // each alliance's telemetry -> its own Driver Hub panel (+ the Pit test-stand drawer for the sim)
-    function Java_sim_OpModeHost_telemetry(lib, slot, text){ const a = sel(slot); a.calls++; const el2 = document.getElementById(a.hub.tele); if (el2) el2.textContent = text; if (a === sim){ const pt = document.getElementById('pit-tele'); if (pt) pt.textContent = text; } }
+    function Java_sim_OpModeHost_telemetry(lib, slot, text){ const a = sel(slot); a.calls++; a.lastTeleT = performance.now(); a.lastTeleText = text; const el2 = document.getElementById(a.hub.tele); if (el2) el2.textContent = text; if (a === sim){ const pt = document.getElementById('pit-tele'); if (pt) pt.textContent = text; } }
+    // STALL detector: an OpMode is RUNNING, its telemetry says "Busy : true", yet the robot has had no drive
+    // command and hasn't moved for 5 s. Log ONE line with what separates the possible causes:
+    //   last drive command age  -> the Java sampler thread stopped (sim side)
+    //   last telemetry age      -> the OpMode's own loop stopped calling telemetry.update()
+    //   both fresh              -> the OpMode loop is alive and its code is commanding zero power
+    function checkStalls(now){
+      for (const a of [alliances.red, alliances.blue]) {
+        const running = a.lastCode === 3 && a.active;
+        const body = a.slot === 1 ? robotBlue : robot;
+        let still = false;
+        try { const v = body.linvel(); still = Math.hypot(v.x, v.z) < 0.01 && Math.abs(body.angvel().y) < 0.01; } catch (e) {}
+        const noCmd = Math.abs(a.cmd.vx) < 1e-3 && Math.abs(a.cmd.vy) < 1e-3 && Math.abs(a.cmd.omega) < 1e-3;
+        const busy = /Busy\s*:\s*true/.test(a.lastTeleText || '');
+        if (!(running && still && noCmd && busy)) { a.stallT0 = 0; a.stallLogged = false; continue; }
+        if (!a.stallT0) { a.stallT0 = now; a.stallCalls0 = a.calls; continue; }
+        if (a.stallLogged || now - a.stallT0 < 5000) continue;   // longer than an auto's planned pauses (shooting waits)
+        a.stallLogged = true;
+        const secs = (now - a.stallT0) / 1000, age = t => t ? ((now - t) / 1000).toFixed(1) + ' s' : 'never';
+        const M = a.mech || {}, f = v => (v == null ? 0 : v).toFixed(2);
+        const verdict = !a.lastPublishT || now - a.lastPublishT > 1000 ? 'the sim\'s Java sampler stopped sending drive commands'
+                      : !a.lastTeleT || now - a.lastTeleT > 1000 ? 'the OpMode loop stopped updating telemetry (its thread is stuck or blocked)'
+                      : 'the OpMode loop is still running and its code is sending ZERO drive power';
+        console.log('STALL [' + (a.slot ? 'blue' : 'red') + '] robot stopped for ' + secs.toFixed(1) + ' s while "Busy : true" -- ' + verdict
+          + ' | last drive cmd ' + age(a.lastPublishT) + ' ago, last telemetry ' + age(a.lastTeleT) + ' ago, Java calls '
+          + Math.round((a.calls - a.stallCalls0) / secs) + '/s, fps ' + (el('fps') ? el('fps').textContent : '?')
+          + ' | intake ' + f(M.intake) + ' feeder ' + f(M.feeder) + ' flywheel ' + f(M.shooter) + ' extractor ' + f(M.extractor)
+          + ' | ' + (a.lastTeleText || '').replace(/\s+/g, ' ').replace(/Coords : [^|]*\|\s*/, '').slice(0, 220));
+      }
+    }
     // runner state -> HUD; codes: 1 compiling, 2 initialized, 3 running, 4 stopped, 5 error
     const STATE = { 0:'STOPPED', 1:'COMPILING', 2:'INIT', 3:'RUNNING', 4:'STOPPED', 5:'ERROR' };
     // reflect the lifecycle on an alliance's Driver Hub big round button (INIT -> ▶ -> ■)
@@ -4493,6 +4523,7 @@
         }
       }
       const stepMs = performance.now() - t0;
+      checkStalls(now);
 
       syncRobot(robot, mainRobot, sim, dt);
       syncRobot(robotBlue, blueRobot, alliances.blue, dt);
