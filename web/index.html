@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.61';
+    window.APP_VERSION = '2.8.62';
     // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
     // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
     // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
@@ -1400,7 +1400,9 @@
         <h4>4 · Save</h4>
         <p>Type a name and click <b>Save Capture</b>. The tool writes <code>&lt;Name&gt;.java</code> into the current
            code package. Saving over a captured file <b>keeps your code</b> (see 6); if anything would be lost, Save
-           lists it first and lets you Cancel, Save as a new name, or Save anyway.</p>
+           lists it first and lets you Cancel, Save as a new name, or Save anyway. To make a <b>variation</b>, Load an
+           auto, type a new name and Save: the new file is a copy that keeps the loaded auto's STUDENT-CODE blocks,
+           action code, imports, tuning and playbook answers, and the original is left unchanged.</p>
 
         <h4>5 · Loading it back for editing</h4>
         <p>Pick the file and click <b>Load Capture</b>: its poses, actions and speeds come back so you can move poses,
@@ -8125,12 +8127,30 @@
 
         const autoAim = !!p.files['AutoAim.java'];
         const speed = capDefaultSpeed();
-        const build = (cls, existing) => existing && /CAP:FILE version=\d/.test(existing)
-          ? mergeCapturedJava(existing, entries, { className: cls, autoAim, speed, refreshActions: loadedFrom === name + '.java', loadedSpeed })
+        const build = (cls, existing, fromLoaded) => existing && /CAP:FILE version=\d/.test(existing)
+          ? mergeCapturedJava(existing, entries, { className: cls, autoAim, speed, refreshActions: fromLoaded || loadedFrom === name + '.java', loadedSpeed })
           : { ok: true, text: generateJava(cls, entries, { autoAim, speed }), lost: [], changed: [], moved: [], fresh: true };
 
         const existing = p.files[name + '.java'];
-        let result = build(name, existing);
+        // Saving a loaded auto under a NEW name (a variation): build the copy from the file it was loaded from, so its
+        // STUDENT-CODE blocks, extra imports, FollowerConstants tuning and playbook answers come along. The original is untouched.
+        const source = !(typeof existing === 'string' && existing.trim()) && loadedFrom && loadedFrom !== name + '.java'
+          && typeof p.files[loadedFrom] === 'string' && /CAP:FILE version=\d/.test(p.files[loadedFrom]) ? p.files[loadedFrom] : null;
+        let result = source ? build(name, source, true) : build(name, existing);
+        if (source && (!result.ok || result.lost.length || result.changed.length || result.moved.length)) {
+          const src = escHtml(loadedFrom), dst = escHtml(name) + '.java';
+          const html = !result.ok
+            ? '<p>The code in <code>' + src + '</code> can\'t be copied into <code>' + dst + '</code> automatically:</p><p class="cap-warn-why">' + escHtml(result.reason)
+              + '</p><p><b>Save without it</b> makes <code>' + dst + '</code> from the path only. <code>' + src + '</code> is not changed.</p>'
+            : '<p>Making <code>' + dst + '</code> as a copy of <code>' + src + '</code> (which is not changed).</p>'
+              + warnListHtml('These lines in <code>' + src + '</code> are <b>outside any STUDENT-CODE block</b> and won\'t be in the copy:', result.lost)
+              + warnListHtml('These generated lines were <b>edited by hand</b> and go back to what the tool writes in the copy:', result.changed)
+              + warnListHtml('These STUDENT-CODE blocks lost the line they followed and are placed at the nearest earlier line &mdash; check them after saving:', result.moved);
+          const choice = await askCapWarn('Save "' + name + '.java" as a copy?', html,
+            [{ choice: 'cancel', label: 'Cancel' }, { choice: 'go', label: result.ok ? 'Save copy' : 'Save without it', cls: 'cap-warn-danger' }]);
+          if (choice !== 'go') return false;
+          if (!result.ok) result = build(name, null);
+        }
         if (typeof existing === 'string' && existing.trim()) {
           const captured = /CAP:FILE version=\d/.test(existing);
           let html = '';
