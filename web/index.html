@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.63';
+    window.APP_VERSION = '2.8.64';
     // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
     // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
     // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
@@ -1248,6 +1248,7 @@
             <option value="zip">Zip file</option>
           </select>
           <button id="btn-import" class="pit-primary">IMPORT ▸</button>
+          <button id="btn-logs" class="pit-primary" style="background:#0f766e" title="View robot power logs (PowerLogger CSVs) — pull them off the robot over USB or open a CSV file">GET LOGS ▸</button>
         </div>
 
         <!-- package actions menu (opens under the ⋯ button) -->
@@ -6123,6 +6124,35 @@
       else if (src === 'zip') sheetZip('import');
     });
 
+    // ---- GET LOGS: robot power-log viewer (logs.html) in a full-window overlay ----
+    // The viewer runs same-origin in an iframe and reaches the robot through this narrow hook;
+    // only PowerLogger CSVs in LOG_DIR are listed, pulled or deleted.
+    window.impulseRobotLogs = (function(){
+      const LOG_DIR = '/sdcard/FIRST/power_logs';
+      const NAME_OK = /^power_[\w.-]+\.csv$/;
+      async function ensure(){ if (!(await RobotUSB.isLive())) await RobotUSB.connect(); }
+      return {
+        dir: LOG_DIR,
+        isConnected: () => RobotUSB.isLive(),
+        connect: () => RobotUSB.connect(),
+        async list(){ await ensure(); const all = await RobotUSB.listDir(LOG_DIR); return all.filter(f => NAME_OK.test(f.name)).sort((a, b) => b.mtime - a.mtime); },
+        async pull(name, onProgress){ if (!NAME_OK.test(name)) throw new Error('not a power log: ' + name); await ensure(); return new TextDecoder().decode(await RobotUSB.readFile(LOG_DIR + '/' + name, onProgress)); },
+        async remove(name){ if (!NAME_OK.test(name)) throw new Error('not a power log: ' + name); await ensure(); await RobotUSB.removeFile(LOG_DIR + '/' + name); }
+      };
+    })();
+    document.getElementById('btn-logs').addEventListener('click', () => {
+      let ov = document.getElementById('logs-overlay');
+      if (!ov){
+        ov = document.createElement('div'); ov.id = 'logs-overlay';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:9000;background:#0b1220;display:flex;flex-direction:column';
+        const fr = document.createElement('iframe'); fr.src = 'logs.html?v=' + encodeURIComponent(window.APP_VERSION || 'dev'); fr.title = 'Robot power logs';
+        fr.style.cssText = 'flex:1;border:0;width:100%';
+        ov.appendChild(fr); document.body.appendChild(ov);
+      }
+      ov.style.display = 'flex';
+    });
+    window.impulseCloseLogs = () => { const ov = document.getElementById('logs-overlay'); if (ov) ov.style.display = 'none'; };
+
     // ---- OnBotJava deploy/pull pipeline (transport-agnostic) ----
     // The whole robot workflow — .ob namespacing, one-time library upload, stale-file
     // prune, compile + wait — rides on ONE primitive: httpRequest(method, path, opts).
@@ -6321,8 +6351,57 @@
           return true;
         } catch(_){ return !!usb; }   // transient getDevices error: keep the existing handle
       }
+      // ---- ADB sync service (LIST / RECV) — reads files off the robot's storage (GET LOGS). ----
+      // Data can arrive split across WRTE packets in any shape, so replies are buffered.
+      async function syncSession(fn){
+        if (!usb) throw new Error('Connect to the robot first.');
+        const s = await openStream('sync:'); const L = s.localId, R = s.remoteId;
+        let buf = new Uint8Array(0), closed = false;
+        async function pump(){ const p = await recvMsg(); if (p.arg1 !== L) return null; if (p.command === A.WRTE){ buf = concatBytes(buf, p.payload); await sendMsg(A.OKAY, L, R); } else if (p.command === A.CLSE){ closed = true; } return p; }
+        async function send(bytes){ await sendMsg(A.WRTE, L, R, bytes); while (true){ const p = await pump(); if (!p) continue; if (p.command === A.OKAY) return; if (closed) throw new Error('robot closed the file stream'); } }
+        async function need(n){ while (buf.length < n){ if (closed) throw new Error('robot closed the file stream'); await pump(); } }
+        function take(n){ const o = buf.slice(0, n); buf = buf.slice(n); return o; }
+        function u32(b, o){ return new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(o || 0, true); }
+        function req(id, path){ const pb = enc.encode(path); const b = new Uint8Array(8 + pb.length); b.set(enc.encode(id), 0); new DataView(b.buffer).setUint32(4, pb.length, true); b.set(pb, 8); return b; }
+        try { return await fn({ send, need, take, u32, req }); }
+        finally { if (!closed){ try { await send(req('QUIT', '')); } catch(_){} } try { await sendMsg(A.CLSE, L, R); } catch(_){} }
+      }
+      async function listDir(dir){
+        return syncSession(async (S) => {
+          await S.send(S.req('LIST', dir)); const out = [], dec = new TextDecoder();
+          while (true){
+            await S.need(20); const h = S.take(20); const id = dec.decode(h.subarray(0, 4));
+            if (id === 'DONE') return out;
+            if (id !== 'DENT') throw new Error('unexpected sync reply ' + id);
+            const mode = S.u32(h, 4), size = S.u32(h, 8), mtime = S.u32(h, 12), nlen = S.u32(h, 16);
+            await S.need(nlen); const name = dec.decode(S.take(nlen));
+            if ((mode & 0xF000) === 0x8000) out.push({ name, size, mtime });
+          }
+        });
+      }
+      async function readFile(path, onProgress){
+        return syncSession(async (S) => {
+          await S.send(S.req('RECV', path)); const parts = []; let got = 0;
+          while (true){
+            await S.need(8); const h = S.take(8); const id = new TextDecoder().decode(h.subarray(0, 4)), len = S.u32(h, 4);
+            if (id === 'DONE') return concatBytes.apply(null, parts);
+            await S.need(len); const body = S.take(len);
+            if (id === 'FAIL') throw new Error(new TextDecoder().decode(body) || ('could not read ' + path));
+            if (id !== 'DATA') throw new Error('unexpected sync reply ' + id);
+            parts.push(body); got += len; if (onProgress) onProgress(got);
+          }
+        });
+      }
+      // Removes one file via `shell:rm`. Callers must pass an allow-listed name (no shell metacharacters).
+      async function removeFile(path){
+        if (!usb) throw new Error('Connect to the robot first.');
+        if (!/^\/sdcard\/FIRST\/[\w\/.-]+$/.test(path) || path.includes('..')) throw new Error('refusing to delete ' + path);
+        const s = await openStream('shell:rm -f ' + path); const L = s.localId, R = s.remoteId;
+        while (true){ const p = await recvMsg(); if (p.arg1 !== L) continue; if (p.command === A.WRTE){ await sendMsg(A.OKAY, L, R); continue; } if (p.command === A.CLSE) break; }
+        try { await sendMsg(A.CLSE, L, R); } catch(_){}
+      }
       const ops = makeOnBot({ httpRequest, assertReady: function(){ if (!usb) throw new Error('Connect to the robot first.'); } });
-      return { connect, isConnected, isLive, deployFiles: ops.deployFiles, pullFiles: ops.pullFiles, transport: 'usb' };
+      return { connect, isConnected, isLive, deployFiles: ops.deployFiles, pullFiles: ops.pullFiles, listDir, readFile, removeFile, transport: 'usb' };
     })();
 
     // ---- WiFi transport: the local bridge helper (127.0.0.1:8973) → ADB over WiFi ----

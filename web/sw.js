@@ -30,6 +30,7 @@ const PRECACHE = [
   './', './index.html', './manifest.webmanifest',
   './vendor/three.module.js', './vendor/rapier3d.mjs', './vendor/codemirror.bundle.js',
   './vendor/RGBELoader.js', './vendor/ziplite.js', './podconfig.js',
+  './logs.html', './vendor/uPlot.iife.min.js', './vendor/uPlot.min.css',
   './assets/icon-192.png', './assets/icon-512.png',
   './assets/cheerpj_logo.png', './assets/sim_icon_v2.png', './assets/splash.jpg',
   './assets/seesaw.stl',

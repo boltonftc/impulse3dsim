@@ -105,6 +105,11 @@ The simulator itself is safe to use anywhere. **Deploy → Real Robot** is a
   `127.0.0.1`, and can switch the laptop's WiFi to the robot's network when asked
   to connect. To remove it, quit it from the tray and delete the `.exe` and
   `%AppData%\impulse-wifi-bridge`.
+- **PIT → GET LOGS** reads robot power logs (PowerLogger CSVs in
+  `/sdcard/FIRST/power_logs`) over the same USB link and graphs them. It only
+  reads that folder. It deletes files there only if you tick "delete from robot
+  after pull", and only after each file is saved in the browser. Stop the OpMode
+  before pulling.
 
 The simulator, the deploy feature and the WiFi Bridge are provided **as-is,
 without warranty of any kind** — see the License below.

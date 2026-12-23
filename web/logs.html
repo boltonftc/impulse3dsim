@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Impulse3DSim · Robot Power Logs</title>
+<link rel="stylesheet" href="vendor/uPlot.min.css">
+<style>
+:root{--bg:#0a0f1c;--panel:#0f172a;--panel2:#111c33;--line:#1f2a44;--ink:#e5ecff;--mut:#8b97b5;--acc:#3b5bdb;--acc2:#4c6ef5;
+  --cur:#ff8a3d;--ch:#7dd3fc;--eh:#c4b5fd;--sum:#94a3b8;--vol:#34d399;--warn:#fbbf24;--bad:#f87171;--ok:#4ade80;--mono:Consolas,"Cascadia Mono",ui-monospace,monospace}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:radial-gradient(1200px 700px at 70% -10%,#16244a 0%,var(--bg) 55%);color:var(--ink);font:13px/1.45 "Segoe UI",system-ui,Arial,sans-serif}
+button{font:inherit;color:inherit}
+.mono{font-family:var(--mono)}
+/* ---------- proposed PIT toolbar ---------- */
+.pitbar{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:#0b1224}
+.pitbar .lab{font-family:var(--mono);color:var(--mut);font-size:12px;letter-spacing:.06em}
+.split{display:inline-flex;border-radius:9px;overflow:hidden;box-shadow:0 0 0 1px #2b3b68 inset}
+.split .go{background:var(--acc);border:0;padding:8px 14px;font-family:var(--mono);font-weight:700;letter-spacing:.04em;cursor:pointer}
+.split .go:hover{background:var(--acc2)}
+.split .pick{background:#16224a;border:0;border-left:1px solid #2b3b68;padding:8px 10px;color:#c7d2fe;cursor:pointer;font-size:12px}
+.split.logs .go{background:#0f766e}.split.logs .go:hover{background:#14937f}
+.pitbar .note{margin-left:auto;color:var(--mut);font-size:12px}
+.pitbar .back{background:#16224a;border:1px solid #2b3b68;border-radius:8px;padding:6px 12px;cursor:pointer;font-family:var(--mono);font-weight:700}
+.pitbar .back:hover{background:#1b2b5c}
+.run{position:relative}
+.run .del{position:absolute;top:5px;right:8px;color:var(--mut);font-size:11px;opacity:0;cursor:pointer;padding:2px 4px}
+.run:hover .del{opacity:1}.run .del:hover{color:var(--bad)}
+.ulist{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0b1224}
+.urow{display:grid;grid-template-columns:auto 1fr auto auto 44px;gap:10px;align-items:center;padding:5px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid #16213d}
+.urow:hover{background:#121c38}
+.ubar{display:flex;gap:14px;align-items:center;margin-top:10px;font-size:12px;color:var(--mut)}
+.pbtn{margin-left:auto;background:#0f766e;border:0;border-radius:8px;padding:7px 16px;font-weight:700;cursor:pointer}
+.pbtn:hover{background:#14937f}.pbtn:disabled{opacity:.5;cursor:default}
+body.empty .side .tools button{opacity:.4}
+/* ---------- overlay ---------- */
+.ov{display:grid;grid-template-columns:270px 1fr 330px;gap:12px;padding:12px;height:calc(100vh - 52px)}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:12px;min-height:0}
+.rail{display:flex;flex-direction:column;overflow:hidden}
+.rail h3,.side h3{margin:0;padding:10px 12px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:#c7d2fe;border-bottom:1px solid var(--line)}
+.src{display:flex;gap:6px;padding:10px}
+.src button{flex:1;border:1px solid #2b3b68;background:#121c38;border-radius:8px;padding:7px 6px;cursor:pointer;font-size:12px}
+.src button.on{background:#1b2b5c;border-color:var(--acc2)}
+.drop{margin:0 10px 8px;border:1.5px dashed #33467a;border-radius:10px;padding:10px;text-align:center;color:var(--mut);font-size:12px}
+.drop.hot{border-color:var(--ok);color:var(--ok)}
+.runs{overflow:auto;padding:0 8px 8px}
+.run{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;cursor:pointer;background:#0d1530}
+.run:hover{border-color:#33467a}.run.sel{border-color:var(--acc2);box-shadow:0 0 0 1px var(--acc2) inset}
+.run.cmp{border-color:#a78bfa;box-shadow:0 0 0 1px #a78bfa inset}
+.run .t{font-weight:600}.run .m{color:var(--mut);font-size:11.5px}
+.badges{display:flex;gap:4px;flex-wrap:wrap;margin-top:5px}
+.b{font-size:10.5px;padding:1px 6px;border-radius:9px;background:#1c2747;color:#c7d2fe;font-family:var(--mono)}
+.b.bad{background:#3b1220;color:#fca5a5}.b.warn{background:#3a2a0b;color:#fcd34d}.b.ok{background:#0c2e1d;color:#86efac}
+.main{display:flex;flex-direction:column;overflow:hidden}
+.head{display:flex;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.head .ttl{font-family:var(--mono);font-size:15px;font-weight:700}
+.head .sub{color:var(--mut);font-size:12px}
+.head .sp{margin-left:auto;display:flex;gap:8px;align-items:center}
+.head select,.head button{background:#121c38;border:1px solid #2b3b68;border-radius:8px;padding:5px 8px;color:var(--ink)}
+.kpis{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;padding:10px 14px}
+.k{background:#0c1430;border:1px solid var(--line);border-radius:10px;padding:7px 10px}
+.k .v{font:700 19px var(--mono)}.k .l{color:var(--mut);font-size:11px}
+.k.bad .v{color:var(--bad)}.k.warn .v{color:var(--warn)}.k.ok .v{color:var(--ok)}
+.k .d{font-size:11px;font-family:var(--mono)}
+.lanes{flex:1;overflow:auto;padding:0 8px 8px}
+.lane{position:relative;margin:4px 0}
+.lane .ln{position:absolute;left:58px;top:2px;z-index:2;font-family:var(--mono);font-size:11px;color:var(--mut);letter-spacing:.08em}
+.u-legend{font-size:11px!important}
+.u-legend .u-marker{width:10px!important;height:10px!important}
+.uplot{font-family:"Segoe UI",system-ui,Arial,sans-serif}
+.side{display:flex;flex-direction:column;overflow:hidden}
+#map{display:block;margin:10px auto 4px;background:#0b1224;border-radius:8px}
+.readout{display:grid;grid-template-columns:1fr 1fr;gap:2px 10px;padding:2px 14px 8px;font-family:var(--mono);font-size:11.5px}
+.readout span:nth-child(odd){color:var(--mut)}
+.scale{display:flex;align-items:center;gap:6px;padding:0 14px 8px;color:var(--mut);font-size:11px}
+.scale i{flex:1;height:8px;border-radius:4px;background:linear-gradient(90deg,#3b82f6,#22d3ee,#a3e635,#facc15,#f97316,#ef4444)}
+.events{overflow:auto;padding:4px 8px 10px;border-top:1px solid var(--line);flex:1}
+.ev{display:grid;grid-template-columns:auto 1fr auto;gap:8px;align-items:center;padding:6px 8px;border-radius:8px;cursor:pointer}
+.ev:hover{background:#15204a}
+.ev .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:12px}
+.ev .tt{font-size:12px}.ev .dd{color:var(--mut);font-size:11px}
+.ev .tm{font-family:var(--mono);color:var(--mut);font-size:11px}
+.tools{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.tools button{flex:1;background:#121c38;border:1px solid #2b3b68;border-radius:8px;padding:6px;cursor:pointer;font-size:12px}
+.modal{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:50}
+.modal.show{display:grid}
+.modal .box{width:560px;background:var(--panel2);border:1px solid #33467a;border-radius:14px;padding:16px 18px}
+.modal h4{margin:0 0 8px;font-family:var(--mono)}
+.modal pre{background:#0b1224;border:1px solid var(--line);border-radius:8px;padding:10px;font-family:var(--mono);font-size:12px;white-space:pre-wrap}
+.modal .x{float:right;cursor:pointer;color:var(--mut)}
+.hint{color:var(--mut);font-size:11.5px;padding:6px 14px}
+@media (max-width:1250px){
+  .ov{grid-template-columns:230px 1fr;grid-template-rows:auto auto;height:auto}
+  .main{min-height:780px}
+  .side{grid-column:1/-1;display:grid;grid-template-columns:330px 1fr;grid-template-rows:auto auto auto 1fr auto}
+  .side>h3:first-child,#map,.scale,.readout{grid-column:1}
+  .side>h3:nth-of-type(2),.events,.tools{grid-column:2;grid-row:auto}
+  .side>h3:nth-of-type(2){grid-row:1}.events{grid-row:2/5}.tools{grid-row:5}
+}
+</style>
+</head>
+<body>
+
+<div class="pitbar">
+  <button class="back" id="back" title="Back to the PIT">◀ PIT</button>
+  <span class="lab">ROBOT POWER LOGS</span>
+  <span class="note">PowerLogger CSVs · pulled over USB or opened from a file · kept in this browser</span>
+</div>
+
+<div class="ov">
+  <!-- left: log list -->
+  <div class="card rail">
+    <h3>ROBOT LOGS</h3>
+    <div class="src">
+      <button class="on" id="usbpull" title="Connect over USB (same link as Deploy) and pull logs from /sdcard/FIRST/power_logs">🔌 Robot (USB)</button>
+      <button id="pickfile">📄 CSV file…</button>
+      <button id="demo" title="Load three synthetic practice runs to explore the viewer">✨ Demo</button>
+      <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
+    </div>
+    <div class="drop" id="drop">Drop <span class="mono">power_*.csv</span> here<br><span style="font-size:11px">or pull from the robot over USB</span></div>
+    <div class="hint" style="padding:0 12px 4px">Click a run to view · <b>Shift-click</b> to compare</div>
+    <div class="runs" id="runs"></div>
+  </div>
+
+  <!-- center: header, KPIs, lanes -->
+  <div class="card main">
+    <div class="head">
+      <div>
+        <div class="ttl" id="ttl">—</div>
+        <div class="sub" id="sub">—</div>
+      </div>
+      <div class="sp">
+        <span class="sub" id="cmpl"></span>
+        <button id="reset">⤢ Full match</button>
+      </div>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="lanes" id="lanes"></div>
+    <div class="hint">Drag across any lane to zoom · double-click to reset · hover to scrub the field map</div>
+  </div>
+
+  <!-- right: field map + events -->
+  <div class="card side">
+    <h3>FIELD · PATH COLORED BY CURRENT</h3>
+    <canvas id="map" width="300" height="300"></canvas>
+    <div class="scale"><span>0 A</span><i></i><span>40 A</span></div>
+    <div class="readout" id="readout"></div>
+    <h3>EVENTS</h3>
+    <div class="events" id="events"></div>
+    <div class="tools">
+      <button id="calib">⚖ Calibrate Floodgate</button>
+      <button id="png">🖼 Export PNG</button>
+      <button id="copy">📋 Copy summary</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal"><div class="box"><span class="x" id="mx">✕</span><h4 id="mh"></h4><div id="mb"></div></div></div>
+
+<script src="vendor/uPlot.iife.min.js"></script>
+<script>
+"use strict";
+// =====================================================================================
+//  Data model: a run = { id, name, meta{opmode,date,version,ratio,pack}, cols{...arrays}, n }
+//  Columns are read BY HEADER NAME, so v1 files (current PowerLogger) and v2 files
+//  (gamepad, commands, pose, phase) both load; missing columns simply hide their lanes.
+// =====================================================================================
+const BTN = ['A','B','X','Y','LB','RB','↑','↓','←','→','BK','ST','LS','RS'];
+const RUNS = [];
+let cur = null, cmp = null, plots = [], syncing = false;
+
+// ---------------------------- seeded RNG + synthetic match ----------------------------
+function rng(seed){ let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+function synth(opts){
+  const R = rng(opts.seed), N = () => (R() + R() + R() - 1.5) * 0.66;
+  const ratio = opts.ratio, Rpk = opts.rpack, ocv0 = opts.ocv;
+  const vmax = 1.70 * ratio, tau = ratio > 1.2 ? 0.42 : 0.24, iTrac = 17.3 * ratio, istall = 9.2;
+  const c = { t_s:[], op_t:[], dt_ms:[], floodgate_v:[], floodgate_a:[], control_hub_a:[], expansion_hub_a:[], hub_sum_a:[], battery_v:[],
+    g1_lx:[], g1_ly:[], g1_rx:[], g1_ry:[], g1_lt:[], g1_rt:[], g1_btn:[], cmd_fl:[], cmd_fr:[], cmd_bl:[], cmd_br:[],
+    intake:[], feeder:[], fly_target:[], fly_cmd:[], fly_rpm:[], x:[], y:[], heading:[], phase:[] };
+  // driver script: [t0, t1, ly, lx, rx, buttons, mode]   mode: 'push' blocks the robot
+  const S = [];
+  const auto = [[0.0,1.2,0,0,0,0,'spin'],[1.2,3.0,0.9,0,0,0,''],[3.0,3.6,0,0,0,1,'shoot'],[3.6,6.0,-0.8,0.3,0.2,0,''],[6.0,8.5,0.9,0,0,0,''],
+    [8.5,9.2,0,0,0,1,'shoot'],[9.2,12,0.4,-0.6,0,0,''],[12,14.5,-0.9,0,0,0,''],[14.5,15.2,0,0,0,1,'shoot'],[15.2,18,0.7,0.4,-0.3,0,''],[18,30,0,0,0,0,'']];
+  for (const a of auto) S.push(a);
+  let t = 33;
+  const legs = [[1.6,0.95,0,0],[0.5,0,0,0],[1.4,-0.95,0,0],[0.6,0,0,0.9],[1.2,0.6,0.7,0],[0.6,0,0,0],[1.0,-0.6,-0.5,0.3],[0.5,0,0,0]];
+  let k = 0, pushed = 0, rev = 0;
+  while (t < 148){
+    const L = legs[k++ % legs.length], d = L[0] * (0.8 + 0.4 * R());
+    S.push([t, t + d, L[1], L[2], L[3], 0, '']); t += d;
+    if (k % 5 === 0){ S.push([t, t + 0.55, 0, 0, 0, 1, 'shoot']); t += 0.55; }
+    if (k % 7 === 0 && rev < 4){ S.push([t, t + 0.9, 1.0, 0, 0, 0, '']); S.push([t + 0.9, t + 1.6, -1.0, 0, 0, 0, '']); t += 1.6; rev++; }
+    if (k % 11 === 0 && pushed < 2){ S.push([t, t + 3.2, 1.0, 0, 0, 0, 'push']); t += 3.2; pushed++; }
+    t += 0.15 + 0.3 * R();
+  }
+  const stallAt = 70 + 40 * R(), jamAt = 95 + 30 * R();
+  let tt = 0, vx = 0, vy = 0, w = 0, X = -48, Y = -60, H = 90, rpm = 0, soc = 0, slow = 0, lastSlow = 0, plugT = -1, wasPlug = false;
+  let chA = NaN, ehA = NaN, bat = NaN, si = 0;
+  const seg = tt => { for (let i = S.length - 1; i >= 0; i--) if (tt >= S[i][0] && tt < S[i][1]) return S[i]; return [0,0,0,0,0,0,'']; };
+  let lyF = 0, lxF = 0, rxF = 0;
+  while (tt < 150){
+    let dt = 0.0125 + 0.006 * R() + (R() < 0.01 ? 0.01 : 0);
+    if (Math.abs(tt - stallAt) < 0.01) dt = 0.31;                       // a hub hiccup / loop stall
+    tt += dt;
+    const sg = seg(tt), auton = tt < 30, teleGap = tt >= 30 && tt < 33;
+    const push = sg[6] === 'push', shoot = sg[6] === 'shoot';
+    // stick filtering (drivers aren't step functions) -- except deliberate slams
+    const tl = teleGap ? 0 : sg[2], tx = teleGap ? 0 : sg[3], tr = teleGap ? 0 : sg[4];
+    const slam = Math.sign(tl) !== Math.sign(lyF) && Math.abs(tl) > 0.9;
+    lyF += (tl - lyF) * (slam ? 0.6 : Math.min(1, dt * 14)); lxF += (tx - lxF) * Math.min(1, dt * 12); rxF += (tr - rxF) * Math.min(1, dt * 12);
+    const ly = auton ? 0 : lyF + N() * 0.01, lx = auton ? 0 : lxF + N() * 0.01, rx = auton ? 0 : rxF + N() * 0.01;
+    const drv = auton ? sg[2] : ly, str = auton ? sg[3] : lx, trn = auton ? sg[4] : rx;
+    let fl = drv + str + trn, fr = drv - str - trn, bl = drv - str + trn, br = drv + str - trn;
+    const mx = Math.max(1, Math.abs(fl), Math.abs(fr), Math.abs(bl), Math.abs(br)); fl /= mx; fr /= mx; bl /= mx; br /= mx;
+    // chassis dynamics (robot frame): forward vy, strafe vx, turn w
+    const Vb = isNaN(bat) ? ocv0 : bat, vs = Vb / 12.6;
+    const tvy = push ? 0 : drv * vmax * vs, tvx = push ? 0 : str * vmax * 0.8 * vs, tw = trn * 3.2 * vs;
+    vy += (tvy - vy) * Math.min(1, dt / tau); vx += (tvx - vx) * Math.min(1, dt / tau); w += (tw - w) * Math.min(1, dt / 0.2);
+    if (push){ vy *= 0.2; vx *= 0.2; }
+    // drive current: plugging when command opposes motion, traction-limited otherwise.
+    // Per-motor current is set by (V_oc ± E_b) across R_m + the motor's share of pack R, so a tired
+    // pack limits the spike (≈57 A total on a good pack, ≈45 A on a 240 mΩ pack -- as in the report);
+    // the plugging spike only lasts until the wheels slip (~30 ms), then braking is traction-limited.
+    let iDrive = 0, plugging = false;
+    const Reff = 1.3 + 4 * Rpk, Vsrc = ocv0 - 0.45 * soc / 0.9;
+    for (const p of [fl, fr, bl, br]){
+      const sp = (vy + (p === fl || p === br ? vx : -vx)) / vmax;
+      let im;
+      if (p * sp < -0.05){ plugging = true; im = (tt - plugT < 0.03) ? (Math.abs(p) * Vsrc + Math.abs(sp) * 12) / Reff : iTrac / 4; }
+      else im = Math.min(Math.max(0, (Math.abs(p) * Vsrc - Math.abs(sp) * 12) / Reff), (iTrac / 4) * (push ? 0.95 + 0.1 * R() : 1.05));
+      iDrive += Math.abs(p) * im + 0.06;
+    }
+    if (plugging && !wasPlug) plugT = tt;
+    wasPlug = plugging;
+    // flywheel: spin up at start, hammer on dips, hold ~1 A
+    const tgt = 3150, wantFly = tt > 0.3;
+    if (shoot && R() < dt / 0.13) rpm -= 140 + 60 * R();               // each pollen eats RPM
+    const err = tgt - rpm, fcmd = !wantFly ? 0 : (err > 50 ? 1 : Math.max(0, Math.min(1, 0.000177 * tgt + 0.0002 * err)));
+    const fI = Math.max(0, istall * (fcmd * vs - rpm / 6000));
+    rpm += (fcmd * vs * 6000 - rpm) * Math.min(1, dt / 1.6);
+    const intakeOn = auton || (tt > 33 && Math.sin(tt * 0.21) > -0.3);
+    let iInt = intakeOn ? 1.4 + 0.4 * R() : 0.05;
+    if (Math.abs(tt - jamAt) < 0.9) iInt = 9.0 + 0.6 * R();              // a jam the driver clears
+    const feed = shoot ? 1 : -0.2, iFeed = shoot ? 2.2 : 0.35;
+    const base = 0.55 + 0.25 * R();
+    const I = iDrive + fI + iInt + iFeed + base;
+    soc += I * dt / 3600;                                                 // Ah used
+    bat = Math.max(3, ocv0 - 0.45 * soc / 0.9 - I * Rpk + N() * 0.04);
+    const hubCH = iDrive + base * 0.6, hubEH = fI + iInt + iFeed + base * 0.4;
+    // slow channels: one per ~66 ms, rotating CH, EH, battery (sample-and-hold, like PowerLogger)
+    let slowName = '';
+    if (tt - lastSlow >= 0.066){ lastSlow = tt; const ch = si++ % 3; if (ch === 0){ chA = hubCH + N() * 0.08; slowName = 'control_hub'; } else if (ch === 1){ ehA = hubEH + N() * 0.08; slowName = 'expansion_hub'; } else { slowName = 'battery'; } }
+    const fa = I + N() * 0.25;
+    // pose integration (field frame, inches)
+    H += w * dt * 57.3; const hr = H * Math.PI / 180;
+    X += (vy * Math.cos(hr) - vx * Math.sin(hr)) * dt * 39.37; Y += (vy * Math.sin(hr) + vx * Math.cos(hr)) * dt * 39.37;
+    if (Math.abs(X) > 66){ X = Math.sign(X) * 66; vy *= -0.2; } if (Math.abs(Y) > 66){ Y = Math.sign(Y) * 66; vy *= -0.2; }
+    let btn = 0; if (shoot && !auton) btn |= 4; if (!auton && push) btn |= 32; if (!auton && tt > 33 && tt < 34) btn |= 8; if (intakeOn && !auton && Math.sin(tt * 0.21) > -0.3 && Math.sin((tt - dt) * 0.21) <= -0.3) btn |= 1;
+    const P = (k, v) => c[k].push(v);
+    P('t_s', tt); P('dt_ms', dt * 1000); P('floodgate_v', fa / 24.24); P('floodgate_a', fa); P('control_hub_a', chA); P('expansion_hub_a', ehA);
+    P('hub_sum_a', chA + ehA); P('battery_v', bat); P('g1_lx', lx); P('g1_ly', -ly); P('op_t', tt); P('g1_rx', rx); P('g1_ry', 0); P('g1_lt', 0); P('g1_rt', shoot && !auton ? 1 : 0);
+    P('g1_btn', btn); P('cmd_fl', fl); P('cmd_fr', fr); P('cmd_bl', bl); P('cmd_br', br); P('intake', intakeOn ? 1 : 0); P('feeder', feed);
+    P('fly_target', wantFly ? tgt : 0); P('fly_cmd', fcmd); P('fly_rpm', rpm); P('x', X); P('y', Y); P('heading', ((H % 360) + 360) % 360);
+    P('phase', auton ? (shoot ? 'auto:shoot' : 'auto:path') : (teleGap ? 'transition' : (push ? 'teleop:push' : 'teleop')));
+  }
+  return { id: opts.id, name: opts.name, synthetic: true,
+    meta: { opmode: 'MecanumDrive (+auto ShootAutoMid)', date: opts.date, version: 'PowerLogger v2 (synthetic)', ratio: ratio > 1.2 ? '468 RPM (24T:16T)' : '312 RPM 1:1', pack: opts.packName },
+    cols: c, n: c.t_s.length };
+}
+
+// ---------------------------------- CSV parsing ----------------------------------
+function parseCSV(text, name){
+  const lines = text.split(/\r?\n/);
+  const meta = { opmode: '', date: '', version: 'PowerLogger v1' };
+  let hdr = null; const cols = {}; let n = 0;
+  for (const raw of lines){
+    if (!raw) continue;
+    if (raw[0] === '#'){ const m = raw.slice(1).trim(); if (/^PowerLogger/i.test(m)) meta.version = m.split(/\s+/).slice(0, 2).join(' ');
+      for (const kv of m.split(/\s+/)){ const i = kv.indexOf('='); if (i > 0) meta[kv.slice(0, i)] = kv.slice(i + 1); } continue; }
+    const f = raw.split(',');
+    if (!hdr){ hdr = f.map(s => s.trim()); for (const h of hdr) cols[h] = []; continue; }
+    for (let i = 0; i < hdr.length; i++){ const v = f[i]; const h = hdr[i];
+      if (h === 'phase' || h === 'slow_read') cols[h].push(v || '');
+      else if (h === 'g1_btn') cols[h].push(v ? parseInt(v, 16) : 0);            // buttons are a hex bitmask
+      else cols[h].push(v === undefined || v === '' ? NaN : +v); }
+    n++;
+  }
+  if (!hdr || !cols.t_s) throw new Error('Not a PowerLogger CSV (no t_s column).');
+  for (const h of Object.keys(cols)) if (h !== 'phase' && h !== 'slow_read' && !cols[h].some(v => !isNaN(v))) delete cols[h];   // all-blank -> absent
+  if (meta.start && !meta.date) meta.date = meta.start.replace('T', ' ');
+  const m = /power_(\d{8})_(\d{6})/.exec(name || '');
+  if (!meta.date && m) meta.date = m[1].replace(/(\d{4})(\d\d)(\d\d)/, '$1-$2-$3') + ' ' + m[2].replace(/(\d\d)(\d\d)(\d\d)/, '$1:$2:$3');
+  return { id: 'f' + Date.now() + Math.random(), name: name || 'log.csv', meta, cols, n };
+}
+
+// --------------------------------- analysis ---------------------------------
+function amps(r){ return r.cols.floodgate_a && r.cols.floodgate_a.some(v => !isNaN(v)) ? r.cols.floodgate_a : (r.cols.hub_sum_a || []); }
+function analyze(r){
+  const t = r.cols.t_s, A = amps(r), V = r.cols.battery_v || [], dt = r.cols.dt_ms || [];
+  let pk = 0, pkT = 0, vmin = 99, vminT = 0, t20 = 0, t9 = 0, t8 = 0, dsum = 0, dmax = 0, dmaxT = 0;
+  for (let i = 1; i < r.n; i++){
+    const d = t[i] - t[i - 1];
+    if (A[i] > pk){ pk = A[i]; pkT = t[i]; }
+    if (V[i] < vmin){ vmin = V[i]; vminT = t[i]; }
+    if (A[i] > 20) t20 += d; if (V[i] < 9) t9 += d; if (V[i] < 8) t8 += d;
+    dsum += dt[i] || 0; if ((dt[i] || 0) > dmax){ dmax = dt[i]; dmaxT = t[i]; }
+  }
+  // events
+  const ev = [], ly = r.cols.g1_ly, sp = speedSeries(r);
+  if (ly){ for (let i = 1; i < r.n; i++){ if (Math.abs(ly[i]) > 0.75){ let j = i - 1; while (j > 0 && t[i] - t[j] < 0.35 && !(Math.abs(ly[j]) > 0.75 && Math.sign(ly[j]) !== Math.sign(ly[i]))) j--;
+        if (j > 0 && t[i] - t[j] < 0.35 && Math.sign(ly[j]) !== Math.sign(ly[i])){ const w = win(r, t[i] - 0.05, t[i] + 0.35); ev.push({ k: 'rev', t: t[i], a: w.pk, v: w.vmin }); i = idxAt(r, t[i] + 0.8); } } } }
+  let i0 = -1; for (let i = 0; i < r.n; i++){ const hi = A[i] > 20; if (hi && i0 < 0) i0 = i; if ((!hi || i === r.n - 1) && i0 >= 0){ const d = t[i] - t[i0]; if (d > 0.5){ const w = win(r, t[i0], t[i]); ev.push({ k: 'hi', t: t[i0], d, a: w.pk, v: w.vmin }); } i0 = -1; } }
+  i0 = -1; for (let i = 0; i < r.n; i++){ const lo = V[i] < 8; if (lo && i0 < 0) i0 = i; if ((!lo || i === r.n - 1) && i0 >= 0){ const w = win(r, t[i0], t[i]); ev.push({ k: 'dip', t: t[i0], d: t[i] - t[i0], a: w.pk, v: w.vmin }); i0 = -1; } }
+  for (let i = 0; i < r.n; i++) if ((dt[i] || 0) > 100) ev.push({ k: 'stall', t: t[i], d: dt[i] / 1000 });
+  if (sp && r.cols.cmd_fl){ i0 = -1; for (let i = 0; i < r.n; i++){ const cm = Math.max(Math.abs(r.cols.cmd_fl[i]), Math.abs(r.cols.cmd_fr[i])); const shove = cm > 0.6 && sp[i] < 4 && A[i] > 12;
+      if (shove && i0 < 0) i0 = i; if ((!shove || i === r.n - 1) && i0 >= 0){ const d = t[i] - t[i0]; if (d > 0.5){ const w = win(r, t[i0], t[i]); ev.push({ k: 'push', t: t[i0], d, a: w.med, v: w.vmin }); } i0 = -1; } } }
+  ev.sort((a, b) => a.t - b.t);
+  // merge same-kind events closer than 1 s into one entry (with a count) so a sagging stretch reads as one event
+  const merged = [];
+  for (const e of ev){
+    if (e.k === 'dip' && e.d < 0.02) continue;
+    const last = [...merged].reverse().find(m => m.k === e.k);
+    const endLast = last ? last.t + (last.d || 0) : -9;
+    if (last && e.t - endLast < 1.0 && e.k !== 'stall'){
+      last.d = Math.max(endLast, e.t + (e.d || 0)) - last.t; last.n = (last.n || 1) + 1;
+      if (e.a != null) last.a = Math.max(last.a || 0, e.a); if (e.v != null) last.v = Math.min(last.v == null ? 99 : last.v, e.v);
+    } else merged.push(Object.assign({}, e));
+  }
+  ev.length = 0; ev.push(...merged);
+  const pushes = ev.filter(e => e.k === 'push'), pushA = pushes.length ? pushes.reduce((s, e) => s + e.a, 0) / pushes.length : NaN;
+  return { pk, pkT, vmin, vminT, t20, t9, t8, loop: dsum / Math.max(1, r.n - 1), dmax, dmaxT, ev, pushA, dur: t[r.n - 1] };
+}
+function idxAt(r, tt){ const t = r.cols.t_s; let lo = 0, hi = r.n - 1; while (lo < hi){ const m = (lo + hi) >> 1; if (t[m] < tt) lo = m + 1; else hi = m; } return lo; }
+function win(r, a, b){ const A = amps(r), V = r.cols.battery_v || []; let pk = 0, vmin = 99; const arr = [];
+  for (let i = idxAt(r, a); i < r.n && r.cols.t_s[i] <= b; i++){ pk = Math.max(pk, A[i]); vmin = Math.min(vmin, V[i]); arr.push(A[i]); }
+  arr.sort((x, y) => x - y); return { pk, vmin, med: arr.length ? arr[arr.length >> 1] : NaN }; }
+function speedSeries(r){ const x = r.cols.x, y = r.cols.y, t = r.cols.t_s; if (!x || !y) return null; const s = new Array(r.n).fill(0);
+  for (let i = 3; i < r.n; i++){ const d = t[i] - t[i - 3]; s[i] = d > 0 ? Math.hypot(x[i] - x[i - 3], y[i] - y[i - 3]) / d : 0; } return s; }
+
+// ----------------------------------- UI: runs -----------------------------------
+function badges(r, a){ const b = [];
+  b.push(`<span class="b">${fmtT(a.dur)}</span>`);
+  if (a.t8 > 0) b.push(`<span class="b bad">⚠ &lt;8 V ${fmtDur(a.t8)}</span>`); else if (a.vmin < 9) b.push(`<span class="b warn">↓ ${a.vmin.toFixed(1)} V</span>`); else b.push(`<span class="b ok">✓ ≥9 V</span>`);
+  if (a.t20 > 1) b.push(`<span class="b warn">🔥 &gt;20 A ${a.t20.toFixed(1)} s</span>`);
+  if (a.dmax > 100) b.push(`<span class="b bad">⏱ stall ${a.dmax.toFixed(0)} ms</span>`);
+  return b.join(''); }
+function renderRuns(){
+  document.getElementById('runs').innerHTML = RUNS.map(r => { const a = r.an;
+    return `<div class="run ${cur === r ? 'sel' : ''} ${cmp === r ? 'cmp' : ''}" data-id="${r.id}">
+      <span class="del" title="Remove from this browser (does not touch the robot)">✕</span><div class="t">${esc(r.name)}</div><div class="m">${esc(r.meta.date || '')} · ${esc(r.meta.ratio || r.meta.opmode || '')}${r.meta.pack ? ' · ' + esc(r.meta.pack) : ''}</div>
+      <div class="m mono">peak ${a.pk.toFixed(1)} A · min ${a.vmin.toFixed(2)} V</div><div class="badges">${badges(r, a)}</div></div>`; }).join('');
+  for (const el of document.querySelectorAll('.run')) el.onclick = e => { const r = RUNS.find(x => x.id === el.dataset.id);
+    if (e.target.classList.contains('del')){ removeRun(r); return; }
+    if (e.shiftKey && cur && r !== cur){ cmp = cmp === r ? null : r; } else { cur = r; if (cmp === r) cmp = null; } show(); };
+}
+// Same file name = same run: a re-pull replaces the older copy instead of duplicating it.
+function addRun(r){ r.an = analyze(r); const i = RUNS.findIndex(x => x.name === r.name); if (i >= 0){ if (cur === RUNS[i]) cur = r; if (cmp === RUNS[i]) cmp = null; RUNS.splice(i, 1); } RUNS.unshift(r); }
+function removeRun(r){ const i = RUNS.indexOf(r); if (i < 0) return; RUNS.splice(i, 1); if (cmp === r) cmp = null; if (cur === r) cur = RUNS[0] || null; if (!r.demo) store.del(r.name); show(); }
+
+// ------------------------------------- UI: view -------------------------------------
+function show(){
+  renderRuns();
+  document.body.classList.toggle('empty', !cur);
+  if (!cur){ for (const p of plots) p.destroy(); plots = []; for (const id of ['kpis', 'lanes', 'events', 'readout', 'cmpl']) document.getElementById(id).innerHTML = '';
+    document.getElementById('ttl').textContent = 'No logs yet'; document.getElementById('sub').textContent = 'Plug in the robot and click 🔌 Robot (USB), open a power_*.csv, or try ✨ Demo';
+    document.getElementById('lanes').innerHTML = `<div class="hint" style="padding:30px 20px;font-size:13px;line-height:1.7">
+      <b>How to get a log</b><br>1. Run any OpMode that calls <span class="mono">robot.power.attach(this)</span> on the real robot (PowerLogger writes one CSV per run).<br>
+      2. Stop the OpMode, plug the Control Hub into this computer over USB (same cable as Deploy).<br>3. Click <b>🔌 Robot (USB)</b>, tick the runs you want, <b>Pull</b>.<br>
+      Logs are saved in this browser, so you can analyze them later with the robot unplugged.</div>`;
+    const m = document.getElementById('map'); m.getContext('2d').clearRect(0, 0, m.width, m.height); return; }
+  const r = cur, a = r.an;
+  document.getElementById('ttl').textContent = r.name;
+  document.getElementById('sub').textContent = [r.meta.date, r.meta.opmode, r.meta.ratio, r.meta.pack, r.meta.version, r.n + ' rows'].filter(Boolean).join(' · ');
+  document.getElementById('cmpl').innerHTML = cmp ? `comparing with <b style="color:#c4b5fd">${esc(cmp.name)}</b>` : '';
+  const pred = isNaN(a.pushA) ? '—' : (a.pushA * (/468/.test(r.meta.ratio || '') ? 1 : 1.5)).toFixed(1) + ' A';
+  const K = (v, l, cls, d) => `<div class="k ${cls || ''}"><div class="v">${v}</div><div class="l">${l}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+  const dlt = (x, y, u, dec) => cmp ? `<span style="color:#c4b5fd">vs ${y.toFixed(dec)}${u}</span>` : '';
+  const c = cmp && cmp.an;
+  document.getElementById('kpis').innerHTML =
+    K(a.pk.toFixed(1) + ' A', 'peak current', a.pk > 40 ? 'bad' : a.pk > 25 ? 'warn' : 'ok', c && dlt(a.pk, c.pk, ' A', 1)) +
+    K(a.t20.toFixed(1) + ' s', 'time > 20 A', a.t20 > 3 ? 'warn' : 'ok', c && dlt(a.t20, c.t20, ' s', 1)) +
+    K(a.vmin.toFixed(2) + ' V', 'min battery', a.vmin < 7 ? 'bad' : a.vmin < 9 ? 'warn' : 'ok', c && dlt(a.vmin, c.vmin, ' V', 2)) +
+    K(fmtDur(a.t9), 'time < 9 V', a.t9 > 0.5 ? 'warn' : 'ok', c && (cmp ? '<span style="color:#c4b5fd">vs ' + fmtDur(c.t9) + '</span>' : '')) +
+    K(fmtDur(a.t8), 'time < 8 V', a.t8 > 0 ? 'bad' : 'ok', c && (cmp ? '<span style="color:#c4b5fd">vs ' + fmtDur(c.t8) + '</span>' : '')) +
+    K(a.loop.toFixed(1) + ' ms', 'avg loop · worst ' + a.dmax.toFixed(0), a.dmax > 100 ? 'warn' : 'ok') +
+    K(isNaN(a.pushA) ? '—' : a.pushA.toFixed(1) + ' A', 'push current', '', /468/.test(r.meta.ratio || '') ? 'measured at 468' : '→ 468 predict ' + pred);
+  buildPlots(); drawMap(); renderEvents(); scrub(0);
+  requestAnimationFrame(() => cur && buildPlots());   // re-measure once the grid has laid out
+}
+
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function laneOpts(title, h, series, yRange, extra){
+  const width = document.getElementById('lanes').clientWidth - 30;
+  return Object.assign({ title: '', width, height: h, cursor: { sync: { key: 'logs' }, drag: { x: true, y: false } },
+    scales: { x: { time: false }, y: yRange ? { range: yRange } : {} }, legend: { live: true },
+    axes: [{ stroke: '#8b97b5', grid: { stroke: '#1b2645' }, ticks: { stroke: '#1b2645' }, size: 22, values: (u, v) => v.map(x => fmtT(x)) },
+           { stroke: '#8b97b5', grid: { stroke: '#1b2645' }, ticks: { stroke: '#1b2645' }, size: 50, label: title, labelSize: 14, labelFont: '11px Consolas' }],
+    series: [{ label: 't', value: (u, v) => v == null ? '' : fmtT(v) }].concat(series),
+    hooks: { setScale: [(u, k) => { if (k !== 'x' || syncing) return; syncing = true; for (const p of plots) if (p !== u) p.setScale('x', { min: u.scales.x.min, max: u.scales.x.max }); syncing = false; }],
+             setCursor: [u => { if (u.cursor.idx != null) scrub(u.cursor.idx); }] } }, extra || {});
+}
+function guide(vals){ return u => { const c = u.ctx; c.save(); for (const [y, col, txt] of vals){ const py = u.valToPos(y, 'y', true); if (py < u.bbox.top || py > u.bbox.top + u.bbox.height) continue;
+  c.strokeStyle = col; c.setLineDash([5, 4]); c.lineWidth = 1; c.beginPath(); c.moveTo(u.bbox.left, py); c.lineTo(u.bbox.left + u.bbox.width, py); c.stroke();
+  c.fillStyle = col; c.font = '11px Consolas'; c.fillText(txt, u.bbox.left + u.bbox.width - 40, py - 4); } c.restore(); }; }
+function evMarks(u){ if (!cur) return; const c = u.ctx, a = cur.an; c.save(); for (const e of a.ev){ const px = u.valToPos(e.t, 'x', true); if (px < u.bbox.left || px > u.bbox.left + u.bbox.width) continue;
+  c.fillStyle = EVC[e.k][1] + '33'; c.fillRect(px - 1, u.bbox.top, Math.max(2, e.d ? u.valToPos(e.t + e.d, 'x', true) - px : 2), u.bbox.height); } c.restore(); }
+function startMark(u){ if (!cur) return; const st = startTime(cur); if (st == null) return; const px = u.valToPos(st, 'x', true); if (px < u.bbox.left || px > u.bbox.left + u.bbox.width) return;
+  const c = u.ctx; c.save(); c.strokeStyle = '#e5ecff'; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(px, u.bbox.top); c.lineTo(px, u.bbox.top + u.bbox.height); c.stroke();
+  c.fillStyle = '#e5ecff'; c.font = '10px Consolas'; c.fillText('START', px + 3, u.bbox.top + 10); c.restore(); }
+function startTime(r){ const o = r.cols.op_t; if (!o) return null; for (let i = 0; i < r.n; i++) if (!isNaN(o[i])) return r.cols.t_s[i] - o[i]; return null; }
+function buildPlots(){
+  if (!cur) return;
+  for (const p of plots) p.destroy(); plots = [];
+  const lanes = document.getElementById('lanes'); lanes.innerHTML = '';
+  const r = cur, C = r.cols, T = C.t_s;
+  const mk = (label, h, series, data, yr, hooks) => { const d = document.createElement('div'); d.className = 'lane'; lanes.appendChild(d);
+    const o = laneOpts(label, h, series, yr); if (hooks) for (const k in hooks) o.hooks[k] = (o.hooks[k] || []).concat(hooks[k]); o.hooks.draw = (o.hooks.draw || []).concat([startMark]);
+    plots.push(new uPlot(o, [T].concat(data), d)); };
+  const alignCmp = col => { if (!cmp || !cmp.cols[col]) return null; const out = new Array(r.n); for (let i = 0; i < r.n; i++){ const j = idxAt(cmp, T[i]); out[i] = j < cmp.n ? cmp.cols[col][j] : null; } return out; };
+  const ser = [{ label: 'Floodgate A', stroke: css('--cur'), width: 1.6, value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(1) }];
+  const dat = [amps(r)];
+  if (C.control_hub_a){ ser.push({ label: 'Control Hub', stroke: css('--ch'), width: 1, value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(1) }); dat.push(C.control_hub_a); }
+  if (C.expansion_hub_a){ ser.push({ label: 'Expansion Hub', stroke: css('--eh'), width: 1, value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(1) }); dat.push(C.expansion_hub_a); }
+  const ca = alignCmp('floodgate_a'); if (ca){ ser.push({ label: 'compare', stroke: '#a78bfa', width: 1.2, dash: [5, 4], value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(1) }); dat.push(ca); }
+  mk('AMPS', 190, ser, dat, [0, null], { draw: [guide([[20, '#fbbf24', '20 A']]), evMarks] });
+  const vs = [{ label: 'Battery V', stroke: css('--vol'), width: 1.6, fill: 'rgba(52,211,153,.07)', value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(2) }], vd = [C.battery_v];
+  const cv = alignCmp('battery_v'); if (cv){ vs.push({ label: 'compare', stroke: '#a78bfa', width: 1.2, dash: [5, 4], value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(2) }); vd.push(cv); }
+  mk('VOLTS', 150, vs, vd, [5, 15], { draw: [guide([[9, '#fbbf24', '9 V'], [7, '#f87171', '7 V']])] });
+  if (C.g1_ly){
+    mk('STICKS', 120, [
+      { label: 'ly (up = −1)', stroke: '#60a5fa', width: 1.3, value: (u, v) => v == null ? '—' : v.toFixed(2) },
+      { label: 'lx (strafe)', stroke: '#f472b6', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) },
+      { label: 'rx (turn)', stroke: '#facc15', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) },
+      { label: 'rt', stroke: '#fb923c', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) }],
+      [C.g1_ly, C.g1_lx, C.g1_rx, C.g1_rt], [-1.1, 1.1]);
+    // button "piano roll": each button its own row, filled when pressed
+    const bs = [], bd = [];
+    BTN.forEach((b, i) => { const arr = C.g1_btn.map(v => (v >> i) & 1 ? i + 0.75 : i); if (!arr.some((v, k) => v !== i)) return;
+      bs.push({ label: b, stroke: `hsl(${i * 33} 80% 65%)`, width: 1, fill: `hsla(${i * 33},80%,60%,.35)`, fillTo: i, paths: uPlot.paths.stepped({ align: 1 }), value: (u, v) => v == null ? '' : (v % 1 ? 'on' : '') }); bd.push(arr); });
+    if (bs.length) mk('BUTTONS', 26 + 16 * bs.length, bs, bd, [-0.2, null]);
+  }
+  if (C.dt_ms) mk('LOOP ms', 100, [{ label: 'loop dt', stroke: '#94a3b8', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(1) }], [C.dt_ms], [0, null], { draw: [guide([[100, '#f87171', '100 ms']])] });
+  // lane titles
+}
+
+// ------------------------------------- field map -------------------------------------
+const MAP = document.getElementById('map'), MX = MAP.getContext('2d');
+function f2p(x, y){ const s = (MAP.width - 20) / 144; return [10 + (x + 72) * s, MAP.height - 10 - (y + 72) * s]; }
+function heat(a){ const st = [[0, [59, 130, 246]], [8, [34, 211, 238]], [15, [163, 230, 53]], [22, [250, 204, 21]], [30, [249, 115, 22]], [40, [239, 68, 68]]];
+  for (let i = 1; i < st.length; i++) if (a <= st[i][0] || i === st.length - 1){ const [a0, c0] = st[i - 1], [a1, c1] = st[i]; const f = Math.max(0, Math.min(1, (a - a0) / (a1 - a0))); return `rgb(${c0.map((c, k) => Math.round(c + (c1[k] - c) * f)).join(',')})`; } }
+let mapBase = null;
+function drawMap(){
+  const r = cur, C = r.cols; MX.clearRect(0, 0, MAP.width, MAP.height);
+  MX.fillStyle = '#0d1733'; const [ax, ay] = f2p(-72, 72), [bx, by] = f2p(72, -72); MX.fillRect(ax, ay, bx - ax, by - ay);
+  MX.strokeStyle = '#1e2b52'; MX.lineWidth = 1; for (let i = 0; i <= 6; i++){ const [x1, y1] = f2p(-72 + i * 24, -72), [x2, y2] = f2p(-72 + i * 24, 72); MX.beginPath(); MX.moveTo(x1, y1); MX.lineTo(x2, y2); MX.stroke(); const [x3, y3] = f2p(-72, -72 + i * 24), [x4, y4] = f2p(72, -72 + i * 24); MX.beginPath(); MX.moveTo(x3, y3); MX.lineTo(x4, y4); MX.stroke(); }
+  MX.strokeStyle = '#3b5bdb'; MX.lineWidth = 2; MX.strokeRect(ax, ay, bx - ax, by - ay);
+  if (!C.x){ MX.fillStyle = '#8b97b5'; MX.font = '12px Segoe UI'; MX.fillText('No pose columns in this log (logger v1).', 30, MAP.height / 2); mapBase = MX.getImageData(0, 0, MAP.width, MAP.height); return; }
+  const A = amps(r); MX.lineWidth = 2.4; MX.lineCap = 'round';
+  for (let i = 1; i < r.n; i += 2){ const [x1, y1] = f2p(C.x[i - 1], C.y[i - 1]), [x2, y2] = f2p(C.x[i], C.y[i]); MX.strokeStyle = heat(A[i]); MX.beginPath(); MX.moveTo(x1, y1); MX.lineTo(x2, y2); MX.stroke(); }
+  for (const e of r.an.ev){ if (e.k === 'stall') continue; const i = idxAt(r, e.t); const [px, py] = f2p(C.x[i], C.y[i]); MX.fillStyle = EVC[e.k][1]; MX.beginPath(); MX.arc(px, py, 4, 0, 7); MX.fill(); }
+  mapBase = MX.getImageData(0, 0, MAP.width, MAP.height);
+}
+function scrub(i){ if (!cur) return;
+  const r = cur, C = r.cols; if (!r || i == null) return; i = Math.max(0, Math.min(r.n - 1, i));
+  if (mapBase) MX.putImageData(mapBase, 0, 0);
+  if (C.x){ const [px, py] = f2p(C.x[i], C.y[i]); const h = -(C.heading[i] || 0) * Math.PI / 180, s = (MAP.width - 20) / 144 * 18;
+    MX.save(); MX.translate(px, py); MX.rotate(h); MX.fillStyle = '#ffffffdd'; MX.strokeStyle = '#000'; MX.fillRect(-s / 2, -s / 2, s, s); MX.strokeRect(-s / 2, -s / 2, s, s);
+    MX.fillStyle = '#ef4444'; MX.beginPath(); MX.moveTo(s / 2 + 4, 0); MX.lineTo(s / 2 - 3, -4); MX.lineTo(s / 2 - 3, 4); MX.fill(); MX.restore(); }
+  const A = amps(r), f = (k, d, u) => C[k] ? (isNaN(C[k][i]) ? '—' : C[k][i].toFixed(d) + (u || '')) : '—';
+  document.getElementById('readout').innerHTML = [['time', fmtT(C.t_s[i])], ['phase', C.phase ? C.phase[i] : '—'], ['current', A[i].toFixed(1) + ' A'], ['battery', f('battery_v', 2, ' V')],
+    ['drive cmd', C.cmd_fl ? [C.cmd_fl[i], C.cmd_fr[i], C.cmd_bl[i], C.cmd_br[i]].map(v => v.toFixed(2)).join(' ') : '—'], ['flywheel', C.fly_rpm ? C.fly_rpm[i].toFixed(0) + ' rpm' : '—'],
+    ['pose', C.x ? `${C.x[i].toFixed(0)}, ${C.y[i].toFixed(0)} in · ${C.heading[i].toFixed(0)}°` : '—'], ['buttons', C.g1_btn ? BTN.filter((b, k) => (C.g1_btn[i] >> k) & 1).join(' ') || '—' : '—']]
+    .map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
+}
+
+// ------------------------------------- events -------------------------------------
+const EVC = { rev: ['⇄', '#f97316', 'Full-stick reversal'], hi: ['🔥', '#fbbf24', 'Sustained > 20 A'], dip: ['⚠', '#f87171', 'Battery < 8 V'], stall: ['⏱', '#a78bfa', 'Loop stall'], push: ['⛓', '#22d3ee', 'Shove / pinned'] };
+function renderEvents(){
+  const ev = cur.an.ev, el = document.getElementById('events');
+  if (!ev.length){ el.innerHTML = '<div class="hint">No events — clean run.</div>'; return; }
+  el.innerHTML = ev.map((e, i) => { const [ic, col, nm] = EVC[e.k];
+    const det = e.k === 'stall' ? `${(e.d * 1000).toFixed(0)} ms gap — possible hub reset` :
+      `${e.n > 1 ? '×' + e.n + ' · ' : ''}${e.d ? e.d.toFixed(1) + ' s · ' : ''}${e.k === 'push' ? 'median' : 'peak'} ${e.a.toFixed(1)} A · min ${e.v.toFixed(2)} V`;
+    return `<div class="ev" data-i="${i}"><div class="ic" style="background:${col}22;color:${col}">${ic}</div><div><div class="tt">${nm}</div><div class="dd">${det}</div></div><div class="tm">${fmtT(e.t)}</div></div>`; }).join('');
+  for (const d of el.querySelectorAll('.ev')) d.onclick = () => { const e = ev[+d.dataset.i]; zoom(e.t - 1.5, e.t + (e.d || 0) + 2.5); };
+}
+function zoom(a, b){ for (const p of plots) p.setScale('x', { min: a, max: b }); }
+
+// ------------------------------------- tools -------------------------------------
+function calibrate(){
+  const C = cur.cols; if (!C.floodgate_v || !C.hub_sum_a) return modal('Calibrate Floodgate', '<p>This log has no Floodgate or hub-current columns.</p>');
+  let n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0;
+  for (let i = 0; i < cur.n; i++){ const x = C.floodgate_v[i], y = C.hub_sum_a[i]; if (isNaN(x) || isNaN(y) || (C.slow_read && !C.slow_read[i] && C.slow_read.length)) continue; n++; sx += x; sy += y; sxx += x * x; sxy += x * y; syy += y * y; }
+  if (n < 20) return modal('Calibrate Floodgate', '<p>Not enough paired samples.</p>');
+  const k = (n * sxy - sx * sy) / (n * sxx - sx * sx), b = (sy - k * sx) / n, r2 = Math.pow(n * sxy - sx * sy, 2) / ((n * sxx - sx * sx) * (n * syy - sy * sy));
+  modal('Calibrate Floodgate', `<p>Least-squares fit of <b>hub current sum</b> vs <b>Floodgate volts</b> over ${n} paired samples (hub readings are sample-and-hold, so fast transients add scatter; steady segments fit best).</p>
+    <pre>AMPS_PER_V = ${k.toFixed(3)}   (nominal 24.24)\nOFFSET_V   = ${(-b / k).toFixed(4)} V\nR²         = ${r2.toFixed(4)}</pre>
+    <p>Paste into <span class="mono">PowerLogger.java</span>:</p><pre>public static double FLOODGATE_OFFSET_V = ${(-b / k).toFixed(4)};\npublic static double FLOODGATE_AMPS_PER_V = ${k.toFixed(3)};</pre>`);
+}
+function summary(){ const a = cur.an; return `${cur.name} (${cur.meta.date || ''})\nPeak ${a.pk.toFixed(1)} A @ ${fmtT(a.pkT)} · >20 A for ${a.t20.toFixed(1)} s\nMin battery ${a.vmin.toFixed(2)} V @ ${fmtT(a.vminT)} · <9 V ${(a.t9 * 1000).toFixed(0)} ms · <8 V ${(a.t8 * 1000).toFixed(0)} ms\nLoop avg ${a.loop.toFixed(1)} ms · worst ${a.dmax.toFixed(0)} ms\n` +
+  a.ev.map(e => `  ${fmtT(e.t)}  ${EVC[e.k][2]}${e.a ? '  ' + e.a.toFixed(1) + ' A' : ''}${e.v ? '  ' + e.v.toFixed(2) + ' V' : ''}`).join('\n'); }
+function modal(h, b){ document.getElementById('mh').textContent = h; document.getElementById('mb').innerHTML = b; document.getElementById('modal').classList.add('show'); }
+
+// ------------------------------------- helpers / boot -------------------------------------
+function fmtT(s){ if (s == null || isNaN(s)) return ''; s = Math.round(s * 10) / 10; const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1); }
+function fmtDur(s){ return s >= 10 ? s.toFixed(1) + ' s' : (s * 1000).toFixed(0) + ' ms'; }
+function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
+function loadText(text, name, persist){ const r = parseCSV(text, name); if (!r.n) throw new Error('The file has no data rows yet (was the OpMode stopped before START?).'); addRun(r); if (persist) store.put(name, text); return r; }
+function loadFiles(files){ for (const f of files){ const rd = new FileReader(); rd.onload = () => { try { cur = loadText(rd.result, f.name, true); cmp = null; show(); } catch (e){ modal('Could not load ' + f.name, '<p>' + esc(e.message) + '</p>'); } }; rd.readAsText(f); } }
+document.getElementById('pickfile').onclick = () => document.getElementById('file').click();
+document.getElementById('file').onchange = e => { loadFiles(e.target.files); e.target.value = ''; };
+for (const t of [document.body]){ t.addEventListener('dragover', e => { e.preventDefault(); document.getElementById('drop').classList.add('hot'); }); t.addEventListener('dragleave', () => document.getElementById('drop').classList.remove('hot'));
+  t.addEventListener('drop', e => { e.preventDefault(); document.getElementById('drop').classList.remove('hot'); loadFiles(e.dataTransfer.files); }); }
+document.getElementById('reset').onclick = () => cur && zoom(cur.cols.t_s[0], cur.cols.t_s[cur.n - 1]);
+document.getElementById('calib').onclick = () => cur && calibrate();
+document.getElementById('copy').onclick = () => { if (!cur) return; navigator.clipboard && navigator.clipboard.writeText(summary()); modal('Summary copied', '<pre>' + esc(summary()) + '</pre>'); };
+document.getElementById('png').onclick = () => { if (!cur) return; const w = Math.max(...plots.map(p => p.ctx.canvas.width)), h = plots.reduce((s, p) => s + p.ctx.canvas.height, 0); const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#0a0f1c'; x.fillRect(0, 0, w, h); let y = 0; for (const p of plots){ x.drawImage(p.ctx.canvas, 0, y); y += p.ctx.canvas.height; } const a = document.createElement('a'); a.download = (cur.name || 'log').replace(/\.csv$/, '') + '.png'; a.href = c.toDataURL(); a.click(); };
+document.getElementById('mx').onclick = () => document.getElementById('modal').classList.remove('show');
+window.addEventListener('resize', () => cur && buildPlots());
+
+// ------------------------- browser storage (IndexedDB): pulled CSVs survive reloads -------------------------
+const store = (function(){
+  let dbp = null;
+  function db(){ if (!dbp) dbp = new Promise((res, rej) => { const q = indexedDB.open('impulse-power-logs', 1); q.onupgradeneeded = () => q.result.createObjectStore('logs', { keyPath: 'name' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); return dbp; }
+  async function tx(mode, fn){ const d = await db(); return new Promise((res, rej) => { const t = d.transaction('logs', mode); const out = fn(t.objectStore('logs')); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); }
+  return {
+    put: (name, text) => tx('readwrite', s => s.put({ name, text, added: Date.now() })).then(() => true, e => { console.warn('log store', e); return false; }),
+    del: (name) => tx('readwrite', s => s.delete(name)).catch(e => console.warn('log store', e)),
+    all: () => tx('readonly', s => s.getAll()).catch(() => [])
+  };
+})();
+
+// ------------------------- robot over USB (hook provided by the sim page: index.html) -------------------------
+const robot = (function(){ try { return window.parent !== window && window.parent.impulseRobotLogs; } catch (_){ return null; } })();
+function kb(n){ return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+function when(sec){ const d = new Date(sec * 1000); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
+async function usbDialog(){
+  if (!robot) return modal('Robot (USB)', '<p>Open this viewer from the simulator (PIT → <b>GET LOGS ▸</b>) to pull logs over USB. Here you can still open a CSV file.</p>');
+  if (!navigator.usb) return modal('Robot (USB)', '<p>This browser can’t access USB — use Chrome or Edge on a computer.</p>');
+  modal('Robot (USB)', '<p id="ust">Connecting to the robot… (pick the Control Hub in the browser’s USB prompt if it asks)</p>');
+  let files;
+  try { files = await robot.list(); }
+  catch (e){ const msg = String(e && e.message || e);
+    modal('Robot (USB)', `<p>${esc(msg)}</p><p class="hint" style="padding:0">Tip: stop the OpMode first, close any running adb / Android Studio, and use the same cable as Deploy.</p><button class="pbtn" id="uretry">Try again</button>`);
+    document.getElementById('uretry').onclick = usbDialog; return; }
+  if (!files.length) return modal('Robot (USB)', `<p>Connected, but <span class="mono">${esc(robot.dir)}</span> has no power logs yet.</p>`);
+  const have = new Set(RUNS.map(r => r.name));
+  modal('Robot (USB) · ' + files.length + ' log' + (files.length === 1 ? '' : 's') + ' on the robot', `
+    <div class="ulist">${files.map((f, i) => `<label class="urow"><input type="checkbox" data-i="${i}" ${have.has(f.name) ? '' : 'checked'}>
+      <span class="mono">${esc(f.name)}</span><span>${kb(f.size)}</span><span>${when(f.mtime)}</span><span>${have.has(f.name) ? '<span class="b ok">have</span>' : ''}</span></label>`).join('')}</div>
+    <div class="ubar"><label><input type="checkbox" id="uall"> all</label><label title="Frees space on the Control Hub. Only the ticked files are deleted, after they are safely saved here."><input type="checkbox" id="udel"> delete from robot after pull</label>
+      <button class="pbtn" id="ugo">Pull selected</button></div><p id="ust" class="hint" style="padding:6px 0 0"></p>`);
+  const boxes = [...document.querySelectorAll('.urow input')];
+  document.getElementById('uall').onchange = e => boxes.forEach(b => b.checked = e.target.checked);
+  document.getElementById('ugo').onclick = async () => {
+    const pick = boxes.filter(b => b.checked).map(b => files[+b.dataset.i]); if (!pick.length) return;
+    const del = document.getElementById('udel').checked, st = document.getElementById('ust'), go = document.getElementById('ugo'); go.disabled = true;
+    let ok = 0, last = null; const errs = [];
+    for (const f of pick.slice().reverse()){   // oldest first, so the newest run ends on top
+      try {
+        st.textContent = `Pulling ${f.name} (${ok + 1}/${pick.length})…`;
+        const text = await robot.pull(f.name, got => { st.textContent = `Pulling ${f.name} (${ok + 1}/${pick.length}) · ${kb(got)} / ${kb(f.size)}`; });
+        last = loadText(text, f.name, false); ok++;
+        const saved = await store.put(f.name, text);
+        if (del && saved) await robot.remove(f.name);   // only after it's safely stored here
+      } catch (e){ errs.push(f.name + ': ' + (e && e.message || e)); }
+    }
+    if (last){ cur = last; cmp = null; show(); }
+    if (errs.length) modal('Robot (USB)', `<p>Pulled ${ok} of ${pick.length}.</p><pre>${esc(errs.join('\n'))}</pre>`);
+    else document.getElementById('modal').classList.remove('show');
+  };
+}
+document.getElementById('usbpull').onclick = usbDialog;
+document.getElementById('demo').onclick = () => {
+  for (const o of [{ id: 's3', seed: 7, ratio: 1.5, rpack: 0.24, ocv: 13.1, name: 'Demo · 468 · tired pack', packName: 'pack #3 ≈240 mΩ', date: '2026-12-22 15:40' },
+                   { id: 's2', seed: 5, ratio: 1.5, rpack: 0.125, ocv: 13.3, name: 'Demo · 468 · good pack', packName: 'pack #1 ≈125 mΩ', date: '2026-12-22 15:22' },
+                   { id: 's1', seed: 3, ratio: 1.0, rpack: 0.125, ocv: 13.3, name: 'Demo · 312 · good pack', packName: 'pack #1 ≈125 mΩ', date: '2026-12-22 15:05' }]){ const r = synth(o); r.demo = true; addRun(r); }
+  cur = RUNS.find(r => r.name === 'Demo · 312 · good pack'); cmp = null; show(); };
+document.getElementById('back').onclick = () => { try { window.parent.impulseCloseLogs(); } catch (_){ history.back(); } };
+if (!robot) document.getElementById('back').style.display = 'none';
+
+show();
+store.all().then(rows => { rows.sort((a, b) => a.added - b.added); for (const row of rows){ try { addRun(parseCSV(row.text, row.name)); } catch (e){ console.warn('skip stored log', row.name, e); } } if (!cur && RUNS.length) cur = RUNS[0]; show(); });
+</script>
+</body>
+</html>
