@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.66';
+    window.APP_VERSION = '2.8.67';
     // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
     // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
     // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
@@ -338,6 +338,7 @@
     .dh-sel{flex:1;min-width:0;background:#0f1318;color:#e2e8f0;border:1px solid #333b47;border-radius:6px;padding:.35rem;font-family:monospace;font-size:.75rem}
     .dh-alliance{font-weight:bold;color:#f87171;letter-spacing:.1em;font-size:.8rem;padding:0 .3rem}
     .dh-alliance.blue{color:#60a5fa}
+    .dh-bat{float:right;font-family:Consolas,monospace;color:#86efac}.dh-bat.low{color:#fbbf24}.dh-bat.out{color:#fff;background:#dc2626;padding:0 4px;border-radius:3px}
     .dh-op{text-align:center;color:#cbd5e1;font-size:.8rem;padding:.4rem;background:#12151a}
     .dh-mid{display:flex;justify-content:center;padding:.8rem;background:#12151a;position:relative}
     /* real DS "TeleOp preselect": faint icon (off) in the lower-left; tap to pick, solid + name when on */
@@ -1080,7 +1081,7 @@
         </div>
         <div id="dh-load-state" class="dh-load"></div>
         <div id="tele">telemetry…</div>
-        <div class="dh-gp">gamepad&nbsp;1 &nbsp; <span id="gp1">—</span></div>
+        <div class="dh-gp">gamepad&nbsp;1 &nbsp; <span id="gp1">—</span><span class="dh-bat" id="dh-bat" title="Robot battery voltage (simulated: the sim models battery sag, motor current and brownouts -- Settings > robot tuning > battery health)"></span></div>
       </div>
     </div>
     <div id="tab-redhub" class="edgetab redtab" data-panel="redhub">DRIVER&nbsp;HUB</div>
@@ -1109,7 +1110,7 @@
         </div>
         <div id="dh-load-state-b" class="dh-load"></div>
         <div id="tele-b">telemetry…</div>
-        <div class="dh-gp">gamepad&nbsp;2 &nbsp; <span id="gp1-b">—</span></div>
+        <div class="dh-gp">gamepad&nbsp;2 &nbsp; <span id="gp1-b">—</span><span class="dh-bat" id="dh-bat-b" title="Robot battery voltage (simulated)"></span></div>
       </div>
     </div>
     <div id="tab-bluehub" class="edgetab bluetab" data-panel="bluehub">DRIVER&nbsp;HUB</div>
@@ -1169,7 +1170,8 @@
         <label title="How much flywheel speed each shot takes. Your flywheel code has to win it back before the next shot -- log getRpm() during a real burst to measure the dip.">RPM loss per shot <input type="range" id="tun-rpmLossPerShot" value="0.16" min="0" max="0.3" step="0.01" style="vertical-align:middle"> <span id="tun-rpmLossPerShot-v"></span></label>
         <label title="Launch angle above horizontal with the hood at its default spot. A robot with no hood code always launches at this angle; a hood still aims up and down around it. Measure your real robot's exit angle.">launch angle <input type="range" id="tun-launchAngleDeg" value="77" min="55" max="80" step="0.5" style="vertical-align:middle"> <span id="tun-launchAngleDeg-v"></span></label>
         <label title="The extractor servo value that puts YOUR arm fully down (use the DEPLOYED number from your Extractor code / Extractor Calibrate). Up stays at 0.10. The sim swings the arm proportionally between them.">extractor down position <input type="range" id="tun-extractorDownPos" value="0.75" min="0" max="1" step="0.01" style="vertical-align:middle"> <span id="tun-extractorDownPos-v"></span></label>
-        <label title="How fast the robot really drives. Real mecanum robots lose speed to roller slip and friction. From a video of a full-power run, count the time across 3 tiles (72 in -- the tile seams are your ruler) and slide until the readout matches. Scales driving, strafing and turning together.">drive speed <input type="range" id="tun-driveSpeedScale" value="1" min="0.4" max="1.2" step="0.01" style="vertical-align:middle"> <span id="tun-driveSpeedScale-v"></span></label>
+        <label title="How fast the robot really drives. Real mecanum robots lose speed to roller slip and friction. From a video of a full-power run, count the time across 3 tiles (72 in -- the tile seams are your ruler) and slide until the readout matches. Scales driving, strafing and turning together.">drive speed <input type="range" id="tun-driveSpeedScale" value="1" min="0.4" max="1.6" step="0.01" style="vertical-align:middle"> <span id="tun-driveSpeedScale-v"></span></label>
+        <label title="Your battery's internal resistance (IR) in milliohms, as measured by your smart charger (Hitec RDX2 200: battery resistance meter). Higher = a more tired battery: the voltage sags more when the motors pull hard, and below about 7 V the REV hubs reset (a brownout). The simulated hubs, battery voltage sensor and Floodgate use this.">battery health <input type="range" id="tun-batteryMohm" value="110" min="40" max="400" step="5" style="vertical-align:middle"> <span id="tun-batteryMohm-v"></span></label>
         <span><button id="tun-reset" title="Back to the simulator's defaults">Defaults</button></span>
       </span>
     </div>
@@ -1637,6 +1639,7 @@
   </div>
 
   <script src="podconfig.js"></script>
+  <script src="js/power-widgets.js" defer></script>
   <script type="module">
 
     import * as THREE from './vendor/three.module.js';
@@ -1686,8 +1689,8 @@
     alliances.red.name = 'red'; alliances.blue.name = 'blue';
     // per-alliance Driver Hub DOM ids; fromPit=true means the code comes from the Pit deploy (red),
     // false means the panel picks any saved package as the opponent (blue)
-    alliances.red.hub  = { auto:'dh-auto',   teleop:'dh-teleop',   op:'dh-op',   btn:'dh-btn',   code:'dh-code',   opstate:'opstate',   recompile:'dh-recompile',   load:'dh-load-state',   timer:'dh-timer',   tele:'tele',   gp:'gp1',   pre:'dh-pre',   preSel:'dh-pre-sel',   fromPit:true  };
-    alliances.blue.hub = { auto:'dh-auto-b', teleop:'dh-teleop-b', op:'dh-op-b', btn:'dh-btn-b', code:'dh-code-b', opstate:'opstate-b', recompile:'dh-recompile-b', load:'dh-load-state-b', timer:'dh-timer-b', tele:'tele-b', gp:'gp1-b', pre:'dh-pre-b', preSel:'dh-pre-sel-b', fromPit:false };
+    alliances.red.hub  = { auto:'dh-auto',   teleop:'dh-teleop',   op:'dh-op',   btn:'dh-btn',   code:'dh-code',   opstate:'opstate',   recompile:'dh-recompile',   load:'dh-load-state',   timer:'dh-timer',   tele:'tele',   gp:'gp1',   bat:'dh-bat',   pre:'dh-pre',   preSel:'dh-pre-sel',   fromPit:true  };
+    alliances.blue.hub = { auto:'dh-auto-b', teleop:'dh-teleop-b', op:'dh-op-b', btn:'dh-btn-b', code:'dh-code-b', opstate:'opstate-b', recompile:'dh-recompile-b', load:'dh-load-state-b', timer:'dh-timer-b', tele:'tele-b', gp:'gp1-b', bat:'dh-bat-b', pre:'dh-pre-b', preSel:'dh-pre-sel-b', fromPit:false };
     const bySlot = [alliances.red, alliances.blue];
     const sel = slot => bySlot[slot] || alliances.red;   // native slot index -> alliance instance
     let upMode = 1;              // 1UP = red only; 2UP = red + blue opponent (set by #upbadge)
@@ -3980,7 +3983,8 @@
       rpmLossPerShot:   { def: 0.16, min: 0.0, max: 0.30 },   // fraction of flywheel RPM one pollen takes (nectar x1.75)
       launchAngleDeg:   { def: 77,   min: 55,  max: 80 },     // launch angle (deg above horizontal) at the default hood position
       extractorDownPos: { def: 0.75, min: 0.0, max: 1.0 },    // extractor servo value that means FULLY DOWN on this robot
-      driveSpeedScale:  { def: 1.0,  min: 0.4, max: 1.2 },    // robot speed (drive/strafe/turn) x the sim's ideal 312 RPM drive
+      driveSpeedScale:  { def: 1.0,  min: 0.4, max: 1.6 },    // robot speed (drive/strafe/turn) x the sim's ideal 312 RPM drive; also the drive gear ratio for the power model
+      batteryMohm:      { def: 110,  min: 40,  max: 400 },    // battery internal resistance from the charger (milliohm); the power model adds ~20 for wiring
     };
     function cleanTuning(o){
       const t = {};
@@ -4285,6 +4289,35 @@
     // (the only modeled flywheel today); blue returns 0. The sampler injects this into the shooter motor so
     // the student's getVelocity() reads the real (sagging) speed -> the encoder + PID lessons work.
     function Java_sim_OpModeHost_simFlywheelTicks(lib, slot){ return (bySlot[slot|0].sh.rpm / 60) * SH.CPR; }
+    // Power model (sim.SimPower): the drive speed tuning doubles as the gear ratio; battery health is the pack's IR.
+    function Java_sim_OpModeHost_simDriveScale(lib, slot){ return tuningOf(sel(slot)).driveSpeedScale; }
+    function Java_sim_OpModeHost_simBatteryMohm(lib, slot){ return tuningOf(sel(slot)).batteryMohm; }
+    // Battery voltage on the Driver Hub (like the real Driver Station header) + a banner when the hubs brown out.
+    function Java_sim_OpModeHost_power(lib, slot, volts, amps, brownout, count){
+      const a = sel(slot); a.calls++;
+      a.power = { volts, amps, brownout: !!brownout, count };
+      const now = performance.now();
+      if (brownout && !a._wasOut) showBrownout(a, count);
+      a._wasOut = !!brownout;
+      if (!brownout && a._batT && now - a._batT < 200) return;   // ~5 Hz text refresh is plenty
+      a._batT = now;
+      const el = document.getElementById(a.hub.bat); if (!el) return;
+      el.textContent = brownout ? 'BROWNOUT' : (fin(volts) ? volts.toFixed(1) + ' V' : '');
+      el.className = 'dh-bat' + (brownout ? ' out' : volts < 9 ? ' low' : '');
+    }
+    function showBrownout(a, count){
+      let b = document.getElementById('brownout-banner');
+      if (!b){ b = document.createElement('div'); b.id = 'brownout-banner';
+        b.style.cssText = 'position:fixed;left:50%;top:70px;transform:translateX(-50%);z-index:8000;background:#b91c1c;color:#fff;font:600 15px system-ui,sans-serif;padding:10px 18px;border-radius:10px;box-shadow:0 6px 24px #0008;pointer-events:none;text-align:center';
+        document.body.appendChild(b); }
+      b.innerHTML = '&#9889; BROWNOUT' + (a.slot === 1 ? ' (blue)' : '') + ': the battery fell below 7 V, so the REV hubs reset.<br><span style="font-weight:400;font-size:13px">The robot is dead for about 1.5 s (#' + count + ' this run). Tired battery? Settings &gt; robot tuning &gt; battery health.</span>';
+      b.style.display = 'block'; clearTimeout(b._t); b._t = setTimeout(() => { b.style.display = 'none'; }, 3500);
+      console.log('BROWNOUT slot=' + a.slot + ' count=' + count);
+    }
+    // Power logs PowerLogger wrote on the sim's disk ("name|bytes|epochMs;..."), for GET LOGS > Simulator.
+    function Java_sim_OpModeHost_logFiles(lib, slot, list){
+      window.impulseSimLogFiles = String(list || '').split(';').filter(Boolean).map(x => { const [name, size, ms] = x.split('|'); return { name, size: +size || 0, mtime: Math.round((+ms || 0) / 1000) }; });
+    }
     const teleEl = document.getElementById('tele');
     // each alliance's telemetry -> its own Driver Hub panel (+ the Pit test-stand drawer for the sim)
     function Java_sim_OpModeHost_telemetry(lib, slot, text){ const a = sel(slot); a.calls++; a.lastTeleT = performance.now(); a.lastTeleText = text; const el2 = document.getElementById(a.hub.tele); if (el2) el2.textContent = text; if (a === sim){ const pt = document.getElementById('pit-tele'); if (pt) pt.textContent = text; } }
@@ -4657,6 +4690,8 @@
       // ideal 312 RPM drive on 4 in wheels: 65.3 in/s top speed, 4.67 rad/s spin (r / (lx+ly) x wheel speed)
       const ips = 65.3 * t.driveSpeedScale, spin = 2 * Math.PI / (4.67 * t.driveSpeedScale);
       set('driveSpeedScale', t.driveSpeedScale.toFixed(2) + '× · ' + ips.toFixed(0) + ' in/s · 3 tiles (72 in) in ' + (72 / ips).toFixed(2) + ' s · 360° spin in ' + spin.toFixed(2) + ' s');
+      { const r = (t.batteryMohm + 20) / 1000, sag = 20 * r;
+        set('batteryMohm', t.batteryMohm.toFixed(0) + ' mΩ ' + (t.batteryMohm <= 130 ? '(competition-ready)' : t.batteryMohm <= 200 ? '(practice only)' : '(retire it)') + ' · 20 A of motors → −' + sag.toFixed(1) + ' V'); }
     }
     function renderTuning(){
       const p = curPkg(), t = cleanTuning(p && p.tuning);
@@ -6140,6 +6175,16 @@
         async remove(name){ if (!NAME_OK.test(name)) throw new Error('not a power log: ' + name); await ensure(); await RobotUSB.removeFile(LOG_DIR + '/' + name); }
       };
     })();
+    window.impulseSimLogs = {
+      dir: '/files/power_logs',
+      list(){ return (window.impulseSimLogFiles || []).filter(f => /^power_[\w.-]+\.csv$/.test(f.name)).sort((a, b) => b.name.localeCompare(a.name)); },
+      async pull(name){
+        if (!/^power_[\w.-]+\.csv$/.test(name)) throw new Error('not a power log: ' + name);
+        if (typeof cheerpOSGetFileBlob !== 'function') throw new Error('the simulator is still starting -- try again in a moment');
+        const blob = await new Promise((res, rej) => { try { cheerpOSGetFileBlob([], '/files/power_logs/' + name, b => b ? res(b) : rej(new Error('could not read ' + name))); } catch (e){ rej(e); } });
+        return await blob.text();
+      }
+    };
     document.getElementById('btn-logs').addEventListener('click', () => {
       let ov = document.getElementById('logs-overlay');
       if (!ov){
@@ -6480,6 +6525,7 @@
       easier:       { icon: '\u25cf', label: 'EASIER',       desc: 'Watch & Change Values',   color: '#4cd94c', dark: '#142d14' },
       intermediate: { icon: '\u25a0', label: 'INTERMEDIATE', desc: 'Build New Features',       color: '#598cff', dark: '#16233f' },
       advanced:     { icon: '\u25c6', label: 'ADVANCED',     desc: 'Write Code From Scratch',  color: '#4b5563', dark: '#1c1c22', font: '#d9d9d9' },
+      power:        { icon: '\u26a1', label: 'POWER & RELIABILITY', desc: 'Batteries, brownouts & logging', color: '#0f766e', dark: '#0b2a27', font: '#99f6e4' },
       specialized:  { icon: '\u2699', label: 'SPECIALIZED SUBSYSTEMS', desc: 'Only if your robot has one', color: '#b45309', dark: '#2a1f08', font: '#fcd34d' }
     };
     const tierCollapsed = {};   // { tierKey: true } once a student collapses a section
@@ -6607,7 +6653,7 @@
     }
     function renderLessonList(){
       listEl.innerHTML = '';
-      const order = ['easier', 'intermediate', 'advanced', 'specialized'];
+      const order = ['easier', 'intermediate', 'advanced', 'power', 'specialized'];
       for (const tierKey of order){
         const group = lessons.filter(l => (l.tier || 'easier') === tierKey);
         if (!group.length) continue;
@@ -7004,7 +7050,7 @@
         if (l.reward) await want(base + 'reward.html');
         if (!page || !/\.html?$/i.test(file)) continue;
         const doc = new DOMParser().parseFromString(await page.text(), 'text/html');
-        for (const m of doc.querySelectorAll('img[src], video[src], video[poster], source[src], audio[src]')){
+        for (const m of doc.querySelectorAll('img[src], video[src], video[poster], source[src], audio[src], iframe[src]')){
           for (const attr of ['src', 'poster']){
             const v = m.getAttribute(attr);
             if (v && !/^([a-z]+:|\/|#)/i.test(v)) await want(base + v);
@@ -8811,7 +8857,9 @@ footer b{color:var(--paper)}
           Java_sim_OpModeHost_simX, Java_sim_OpModeHost_simZ, Java_sim_OpModeHost_simYaw,
           Java_sim_OpModeHost_simVelX, Java_sim_OpModeHost_simVelZ, Java_sim_OpModeHost_simYawRate,
           Java_sim_OpModeHost_placeRobot,
-          Java_sim_OpModeHost_simFlywheelTicks } });
+          Java_sim_OpModeHost_simFlywheelTicks,
+          Java_sim_OpModeHost_simDriveScale, Java_sim_OpModeHost_simBatteryMohm,
+          Java_sim_OpModeHost_power, Java_sim_OpModeHost_logFiles } });
         try { cheerpjCreateDisplay(1,1); } catch(e){}
         booted = true;
         // long-lived: keeps ECJ warm; never resolves

@@ -40,7 +40,9 @@ body.empty .side .tools button{opacity:.4}
 .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:12px;min-height:0}
 .rail{display:flex;flex-direction:column;overflow:hidden}
 .rail h3,.side h3{margin:0;padding:10px 12px;font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:#c7d2fe;border-bottom:1px solid var(--line)}
-.src{display:flex;gap:6px;padding:10px}
+.src{display:flex;flex-wrap:wrap;gap:6px;padding:10px}
+.chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.chip{font-size:10.5px;padding:1px 7px;border-radius:9px;background:#0c2e1d;color:#86efac;font-family:var(--mono)}.chip.no{background:#1c2747;color:#64748b;text-decoration:line-through}
 .src button{flex:1;border:1px solid #2b3b68;background:#121c38;border-radius:8px;padding:7px 6px;cursor:pointer;font-size:12px}
 .src button.on{background:#1b2b5c;border-color:var(--acc2)}
 .drop{margin:0 10px 8px;border:1.5px dashed #33467a;border-radius:10px;padding:10px;text-align:center;color:var(--mut);font-size:12px}
@@ -115,6 +117,7 @@ body.empty .side .tools button{opacity:.4}
     <h3>ROBOT LOGS</h3>
     <div class="src">
       <button class="on" id="usbpull" title="Connect over USB (same link as Deploy) and pull logs from /sdcard/FIRST/power_logs">🔌 Robot (USB)</button>
+      <button id="simpull" title="Runs you drove in the simulator (PowerLogger writes them on the sim's own disk)">🖥 Simulator</button>
       <button id="pickfile">📄 CSV file…</button>
       <button id="demo" title="Load three synthetic practice runs to explore the viewer">✨ Demo</button>
       <input type="file" id="file" accept=".csv,text/csv" multiple hidden>
@@ -325,6 +328,10 @@ function analyze(r){
     for (let i = 1; i < r.n; i++){ if (Math.abs(tr[i]) > 0.75){ let j = i - 1; while (j > 0 && t[i] - t[j] < 0.35 && !(Math.abs(tr[j]) > 0.75 && Math.sign(tr[j]) !== Math.sign(tr[i]))) j--;
         if (j > 0 && t[i] - t[j] < 0.35 && Math.sign(tr[j]) !== Math.sign(tr[i])){ const w = win(r, t[i] - 0.05, t[i] + 0.35); ev.push({ k: 'srev', t: t[i], a: w.pk, v: w.vmin }); i = idxAt(r, t[i] + 0.8); } } } }
   // wheel slip: encoders say the wheels are moving clearly faster than the Pinpoint says the robot is
+  if (r.cols.drive_limited){ const L = r.cols.drive_limited; i0 = -1;
+    for (let i = 0; i <= r.n; i++){ const on = i < r.n && L[i] > 0.5;
+      if (on && i0 < 0) i0 = i;
+      if (!on && i0 >= 0){ const w = win(r, t[i0], t[i - 1]); ev.push({ k: 'guard', t: t[i0], d: Math.max(0.02, t[i - 1] - t[i0]), a: w.pk, v: w.vmin }); i0 = -1; } } }
   if (ws && sp){ i0 = -1; let worst = 0; for (let i = 0; i <= r.n; i++){ const slip = i < r.n && ws[i] > 10 && ws[i] - sp[i] > Math.max(8, 0.35 * ws[i]);
       if (slip){ if (i0 < 0){ i0 = i; worst = 0; } worst = Math.max(worst, 1 - sp[i] / ws[i]); }
       else if (i0 >= 0){ const d = t[i - 1] - t[i0]; if (d >= 0.1){ const w = win(r, t[i0], t[i - 1]); ev.push({ k: 'slip', t: t[i0], d, a: w.pk, v: w.vmin, s: worst }); } i0 = -1; } } }
@@ -395,6 +402,12 @@ function show(){
     const m = document.getElementById('map'); m.getContext('2d').clearRect(0, 0, m.width, m.height); return; }
   const r = cur, a = r.an;
   document.getElementById('ttl').textContent = r.name;
+  { const C = r.cols, has = k => !!C[k];
+    const parts = [['current', has('floodgate_a') || has('hub_sum_a')], ['battery', has('battery_v')], ['gamepad', has('g1_ly')], ['drive cmds', has('cmd_fl')],
+                   ['mechanisms', has('fly_on') || has('intake')], ['pose', has('x')], ['speed', has('vx')], ['wheel encoders', has('whl_fl')], ['battery guard', has('drive_limited')]];
+    let el = document.getElementById('chips'); if (!el){ el = document.createElement('div'); el.id = 'chips'; el.className = 'chips'; document.getElementById('sub').after(el); }
+    el.innerHTML = parts.map(([n, ok]) => `<span class="chip ${ok ? '' : 'no'}" title="${ok ? 'in this log' : 'not in this log'}">${n}</span>`).join('')
+      + (r.meta.source === 'simulator' || /^sim_/.test(r.name) ? '<span class="chip" style="background:#1e1b4b;color:#c4b5fd">simulator</span>' : ''); }
   document.getElementById('sub').textContent = [r.meta.date, r.meta.opmode, r.meta.ratio, r.meta.pack, r.meta.version, r.n + ' rows'].filter(Boolean).join(' · ');
   document.getElementById('cmpl').innerHTML = cmp ? `comparing with <b style="color:#c4b5fd">${esc(cmp.name)}</b>` : '';
   const pred = isNaN(a.pushA) ? '—' : (a.pushA * (/468/.test(r.meta.ratio || '') ? 1 : 1.5)).toFixed(1) + ' A';
@@ -470,6 +483,11 @@ function buildPlots(){
       bs.push({ label: b, stroke: `hsl(${i * 33} 80% 65%)`, width: 1, fill: `hsla(${i * 33},80%,60%,.35)`, fillTo: i, paths: uPlot.paths.stepped({ align: 1 }), value: (u, v) => v == null ? '' : (v % 1 ? 'on' : '') }); bd.push(arr); });
     if (bs.length) mk('BUTTONS', 26 + 16 * bs.length, bs, bd, [-0.2, null]);
   }
+  if (C.drive_limited){
+    const sc = C.drive_scale;
+    mk('LIMITED', 70, [{ label: 'drive limited', stroke: '#f59e0b', width: 1.5, fill: 'rgba(245,158,11,.30)', paths: uPlot.paths.stepped({ align: 1 }),
+      value: (u, v, si, i) => v == null ? '' : v > 0.5 ? 'YES' + (sc && i != null && !isNaN(sc[i]) ? ' (' + Math.round(sc[i] * 100) + '%)' : '') : 'no' }], [C.drive_limited], [-0.1, 1.2]);
+  }
   if (C.dt_ms) mk('LOOP ms', 100, [{ label: 'loop dt', stroke: '#94a3b8', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(1) }], [C.dt_ms], [0, null], { draw: [guide([[100, '#f87171', '100 ms']])] });
   // lane titles
 }
@@ -508,7 +526,8 @@ function scrub(i){ if (!cur) return;
 
 // ------------------------------------- events -------------------------------------
 const EVC = { rev: ['⇄', '#f97316', 'Full-stick reversal'], hi: ['🔥', '#fbbf24', 'Sustained > 20 A'], dip: ['⚠', '#f87171', 'Battery < 8 V'], stall: ['⏱', '#a78bfa', 'Loop stall'], push: ['⛓', '#22d3ee', 'Shove / pinned'],
-  srev: ['⟲', '#fb7185', 'Spin reversal (triggers)'], slip: ['〰', '#e879f9', 'Wheel slip'] };
+  srev: ['⟲', '#fb7185', 'Spin reversal (triggers)'], slip: ['〰', '#e879f9', 'Wheel slip'],
+  guard: ['🛡', '#f59e0b', 'Low-battery guard: drive limited'] };
 function renderEvents(){
   const ev = cur.an.ev, el = document.getElementById('events');
   if (!ev.length){ el.innerHTML = '<div class="hint">No events — clean run.</div>'; return; }
@@ -615,6 +634,33 @@ async function usbDialog(){
   };
 }
 document.getElementById('usbpull').onclick = usbDialog;
+
+// ------------------------- simulator runs (PowerLogger in the sim writes to its own disk) -------------------------
+const simLogs = (function(){ try { return window.parent !== window && window.parent.impulseSimLogs; } catch (_){ return null; } })();
+function simDialog(){
+  if (!simLogs) return modal('Simulator', '<p>Open this viewer from the simulator (PIT → <b>GET LOGS ▸</b>) to load runs from the simulator.</p>');
+  const files = simLogs.list();
+  if (!files.length) return modal('Simulator', '<p>No simulator power logs yet. Run an OpMode that uses <span class="mono">PowerLogger</span> on a Driver Hub, press <b>STOP</b>, then come back here.</p>');
+  const have = new Set(RUNS.map(r => r.name));
+  const nm = f => 'sim_' + f.name;
+  modal('Simulator · ' + files.length + ' run' + (files.length === 1 ? '' : 's'), `
+    <div class="ulist">${files.map((f, i) => `<label class="urow"><input type="checkbox" data-i="${i}" ${have.has(nm(f)) || i > 0 ? '' : 'checked'}>
+      <span class="mono">${esc(f.name)}</span><span>${kb(f.size)}</span><span>${f.mtime ? when(f.mtime) : ''}</span><span>${have.has(nm(f)) ? '<span class="b ok">have</span>' : ''}</span></label>`).join('')}</div>
+    <div class="ubar"><label><input type="checkbox" id="uall"> all</label><button class="pbtn" id="ugo">Load selected</button></div><p id="ust" class="hint" style="padding:6px 0 0"></p>`);
+  const boxes = [...document.querySelectorAll('.urow input')];
+  document.getElementById('uall').onchange = e => boxes.forEach(b => b.checked = e.target.checked);
+  document.getElementById('ugo').onclick = async () => {
+    const pick = boxes.filter(b => b.checked).map(b => files[+b.dataset.i]); if (!pick.length) return;
+    let last = null; const errs = [];
+    for (const f of pick.slice().reverse()){
+      try { const text = await simLogs.pull(f.name); last = loadText(text, nm(f), true); last.meta.source = 'simulator'; }
+      catch (e){ errs.push(f.name + ': ' + (e && e.message || e)); }
+    }
+    if (last){ cur = last; cmp = null; show(); }
+    if (errs.length) modal('Simulator', `<pre>${esc(errs.join('\n'))}</pre>`); else document.getElementById('modal').classList.remove('show');
+  };
+}
+document.getElementById('simpull').onclick = simDialog;
 document.getElementById('demo').onclick = () => {
   for (const o of [{ id: 's3', seed: 7, ratio: 1.5, rpack: 0.24, ocv: 13.1, name: 'Demo · 468 · tired pack', packName: 'pack #3 ≈240 mΩ', date: '2026-12-22 15:40' },
                    { id: 's2', seed: 5, ratio: 1.5, rpack: 0.125, ocv: 13.3, name: 'Demo · 468 · good pack', packName: 'pack #1 ≈125 mΩ', date: '2026-12-22 15:22' },

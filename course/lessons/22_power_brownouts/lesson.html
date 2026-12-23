@@ -1,0 +1,225 @@
+<h1>Power &amp; Brownouts: Why Robots Suddenly Go Dead</h1>
+
+<p>Every season, somewhere, a robot is winning a match&hellip; and then it just <strong>stops</strong>. The motors go
+quiet, the Driver Station complains, and two seconds later the robot wakes up again. The code didn't crash and nothing
+broke. The robot <strong>ran out of voltage for a moment</strong>. That's a <strong>brownout</strong>, and this lesson is
+about why it happens and how to see it coming.</p>
+
+<figure>
+  <img src="images/brownout_match.jpg" alt="Illustration: our robot sits stalled mid-field while an opponent zooms past and the drivers look confused. A tablet shows LOW VOLTAGE. Timeline: driving, battery dips below 7 V, hubs restart (about 2 s).">
+</figure>
+
+<p>No coding in this lesson. You'll use a few interactive models and real data from <strong>our own robot</strong>
+(Prime Symmetry 36563, a 312&nbsp;RPM mecanum drive). The next two lessons put this to work: first you'll
+<em>measure</em> your robot's power, then you'll write code that <em>prevents</em> brownouts.</p>
+
+<hr>
+
+<h2>1. Electricity is like water in pipes</h2>
+
+<p>You don't need any physics class for this. Picture water flowing through a hose:</p>
+<ul>
+  <li><strong>Voltage (volts, V)</strong> is the <em>pressure</em> pushing the water. Our robot battery pushes with about
+  <strong>12.8&nbsp;V</strong> when it's fully charged and resting.</li>
+  <li><strong>Current (amps, A)</strong> is <em>how much water is flowing</em> each second. A resting robot uses about
+  0.4&nbsp;A. A robot slamming its drive into reverse can pull <strong>almost 30&nbsp;A</strong>.</li>
+  <li><strong>Resistance (ohms, &Omega;)</strong> is <em>how narrow the pipe is</em>. A narrow pipe needs more pressure to
+  push the same flow through.</li>
+</ul>
+
+<p>Those three are tied together by one rule, called <strong>Ohm's law</strong>:</p>
+
+<div class="blk blk-key">
+  <div class="blk-head">Key idea: Ohm's law</div>
+  <p><strong>voltage = current &times; resistance</strong> &nbsp;&nbsp;(written <code>V = I &times; R</code>)</p>
+  <p>The pressure you <em>lose</em> pushing water through a narrow spot = how much water flows &times; how narrow the spot is.</p>
+</div>
+
+<h2>2. The battery's hidden kink</h2>
+
+<p>A real battery isn't a perfect 12.8&nbsp;V. Inside it, the chemistry acts like a <strong>small kink in the hose right
+at the tank</strong>. That kink is called the battery's <strong>internal resistance</strong> (IR). When the robot pulls a
+little current, the kink barely matters. When it pulls a lot, you lose a lot of pressure at the kink, so the robot sees
+<strong>less voltage</strong>. That drop is called <strong>voltage sag</strong>.</p>
+
+<figure>
+  <img src="images/water_battery.jpg" alt="Illustration: a water tank labeled BATTERY, 12.8 V = pressure, feeds a hose with a kink labeled internal resistance to a robot. A little flow keeps strong pressure (12 V); a big flow lets the kink steal pressure (9 V).">
+</figure>
+
+<p>Let's do the math with our robot's real numbers. Our battery plus its wiring measured about
+<strong>0.13&nbsp;&Omega;</strong> (130 milliohms). Slamming into reverse pulled <strong>28&nbsp;A</strong>:</p>
+<p style="text-align:center"><code>voltage lost = 28 A &times; 0.13 &Omega; = 3.6 V</code> &nbsp;&rarr;&nbsp; <code>12.8 V &minus; 3.6 V = 9.2 V at the robot</code></p>
+
+<p>The REV hubs need at least about <strong>7&nbsp;V</strong>. Below that they <strong>reset</strong>: that's the
+brownout. Around <strong>9&nbsp;V</strong> the Driver Station starts warning you. With a healthy battery we stayed
+safe. Now try a tired battery:</p>
+
+<div class="blk blk-widget">
+  <div class="blk-head">Try it: the battery and the kinked hose</div>
+  <battery-hose-widget></battery-hose-widget>
+</div>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">Your turn</div>
+  <ol>
+    <li>Pick <strong>Slamming into reverse</strong>. Slide the battery health up until the robot browns out. What
+    internal resistance does it take?</li>
+    <li>Switch to <strong>468 RPM drive</strong> and pick <strong>Pushing a wall</strong>. Why does the faster gearing
+    pull more current when pushing?</li>
+    <li>Find a battery health where cruising is perfectly fine but reversing browns out. What does that tell a drive
+    team about tired batteries?</li>
+  </ol>
+</div>
+
+<hr>
+
+<h2>3. A motor is also a generator</h2>
+
+<p>Here's the surprising part. If you spin a motor <strong>by hand</strong>, it <em>makes</em> electricity. Connect a
+goBILDA motor to a multimeter, give the wheel a hard spin, and the meter shows voltage. That's exactly how a bicycle
+light dynamo or a hand-crank flashlight works.</p>
+
+<figure>
+  <img src="images/motor_generator.jpg" alt="Illustration: spinning a goBILDA motor by hand makes a multimeter read 2.1 V. When driving, the battery pushes 12 V while the motor pushes back (back-EMF): standing still means big current, spinning fast means small current. Reversing is like a sprinter trying to run backward: the most amps of all.">
+</figure>
+
+<p>So when a motor is spinning, it is <em>also</em> generating a voltage that <strong>pushes back</strong> against the
+battery. That push-back has a fancy name, <strong>back-EMF</strong>. It changes everything about current:</p>
+<ul>
+  <li><strong>Spinning at full speed:</strong> the motor pushes back almost as hard as the battery pushes. Very little
+  pressure is left over, so very little current flows. Our robot cruising at full speed used only <strong>3.2&nbsp;A</strong>
+  for all four drive motors.</li>
+  <li><strong>Stopped (stalled):</strong> nothing pushes back. All 12&nbsp;V goes into the motor's thin copper wire, and
+  current jumps to the <strong>stall current</strong>: about <strong>9.2&nbsp;A per motor</strong> for a goBILDA 5203.</li>
+  <li><strong>Reversing:</strong> the wheel is still spinning <em>forward</em> when you command <em>reverse</em>. Now the
+  battery and the motor's own generator voltage push the <strong>same direction</strong>, so current can be
+  <strong>bigger than stall</strong>. This is the worst moment for your battery.</li>
+</ul>
+
+<div class="blk blk-widget">
+  <div class="blk-head">Try it: battery push vs. motor push-back</div>
+  <motor-emf-widget></motor-emf-widget>
+</div>
+
+<div class="blk blk-hint">
+  <div class="blk-head">Analogy</div>
+  <p>Reversing is like sprinting forward and then suddenly trying to sprint backward. Your legs have to fight all the
+  momentum you just built. The motor feels the same thing, and the battery pays for it in amps.</p>
+</div>
+
+<hr>
+
+<h2>4. What our robot actually did</h2>
+
+<p>We put a <strong>goBILDA Floodgate</strong> (a current sensor) on our robot's battery wire and logged every loop.
+Here is real data. Hover over each chart to read the numbers.</p>
+
+<h3>Slamming the turn triggers back and forth</h3>
+<div class="blk blk-widget"><power-chart-widget kind="reversal"></power-chart-widget></div>
+<p>Each time the triggers flipped from one side to the other, the current spiked to 20&ndash;28&nbsp;A and the battery
+voltage dipped. Holding a steady spin only took about 5&nbsp;A. <strong>The spikes come from changing direction, not from
+going fast.</strong></p>
+
+<h3>A full-power launch</h3>
+<div class="blk blk-widget"><power-chart-widget kind="launch"></power-chart-widget></div>
+<p>Look at the first tenth of a second: the <strong>wheels</strong> sped up faster than the <strong>robot</strong>. The
+wheels were slipping on the tiles. The motors had more push than the floor could grip, so the extra just spun the
+wheels and wasted current.</p>
+
+<h3>Pushing a wall</h3>
+<div class="blk blk-widget"><power-chart-widget kind="push"></power-chart-widget></div>
+<p>We expected pushing to be the worst case. It wasn't: about <strong>13&nbsp;A</strong>. The robot stopped, but the
+wheels kept spinning at about half speed, slipping on the tiles. Spinning wheels push back (back-EMF!), so the current
+stayed well below stall. If the wheels had gripped perfectly, the motors would have stalled and pulled about 37&nbsp;A.</p>
+
+<hr>
+
+<h2>5. The current budget</h2>
+
+<p>Your robot's battery is like a <strong>spending account</strong>: every mechanism that runs "spends" amps, and the
+more you spend <em>at the same moment</em>, the lower your voltage drops. Here are the amounts we measured:</p>
+
+<table>
+  <tr><th>What the robot is doing</th><th>Current (measured)</th></tr>
+  <tr><td>Resting (hubs, sensors)</td><td>about 0.4 A</td></tr>
+  <tr><td>Driving at full speed</td><td>about 3 A</td></tr>
+  <tr><td>Full-power launch from a stop</td><td>about 15 A</td></tr>
+  <tr><td>Pushing a wall (312 RPM)</td><td>about 13 A</td></tr>
+  <tr><td>Slamming from forward to reverse</td><td>20&ndash;28 A</td></tr>
+  <tr><td>Flywheel spinning up from a stop</td><td>about 11 A (once per match)</td></tr>
+  <tr><td>Flywheel holding speed</td><td>about 2 A</td></tr>
+  <tr><td>Intake running</td><td>about 1 A</td></tr>
+</table>
+
+<div class="blk blk-widget">
+  <div class="blk-head">Try it: build a worst-case moment</div>
+  <current-budget-widget></current-budget-widget>
+</div>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">Your turn</div>
+  <p>Build the worst moment you can imagine in a real match (pushing a defender while the flywheel spins and the intake
+  runs). At 312 RPM with a 120&nbsp;m&Omega; battery, are you safe? Switch to 468 RPM. Then try a 250&nbsp;m&Omega;
+  battery. Finally, turn on <strong>slew limiting</strong>, which you'll write in the <em>Fighting Brownouts</em>
+  lesson.</p>
+</div>
+
+<hr>
+
+<h2>6. How healthy is your battery?</h2>
+
+<p>Batteries wear out slowly. Each one's internal resistance creeps up over months of charging and matches, and from the
+outside a tired battery looks exactly like a good one. Our <strong>Hitec RDX2&nbsp;200 smart charger</strong> (sold by
+goBILDA) has a <strong>Battery Resistance Meter</strong> that measures it.</p>
+
+<figure>
+  <img src="images/charger_ir.jpg" alt="Illustration: a Hitec RDX2 200 charger connected to a 12 V battery shows 112 milliohms of battery resistance. A health thermometer: under 130 competition, 130 to 200 practice, over 200 retire. Three labeled batteries: A 104 (star), B 151, C 230 (crossed out).">
+</figure>
+
+<h3>Measure it the same way every time</h3>
+<ol>
+  <li>Use a <strong>fully charged</strong> battery that has <strong>rested about 30 minutes</strong> (not straight off
+  the charger, not straight out of a match).</li>
+  <li>Measure at <strong>room temperature</strong>. A cold battery reads higher.</li>
+  <li>Use the <strong>same charger</strong> every time, and the charger's <strong>Battery Resistance Meter</strong> (see the
+  RDX2 200 manual, section "Battery Resistance Meter"). Read the number in milliohms (m&Omega;).</li>
+  <li>Write it on the battery with the date: <code>Pack 3 &middot; 118 m&Omega; &middot; 12/2026</code>.</li>
+  <li>Type it into the simulator: <strong>Settings &rarr; robot tuning &rarr; battery health</strong>. The simulated
+  robot then sags just like your real one.</li>
+</ol>
+
+<h3>When to retire a battery (goBILDA's guidance)</h3>
+<table>
+  <tr><th>Robot type</th><th>Move it out of match use above</th></tr>
+  <tr><td>Low-power robot (3&ndash;6 motors, a few servos)</td><td>200 m&Omega;</td></tr>
+  <tr><td>Average robot (6&ndash;8 motors, one arm or lift)</td><td>160 m&Omega;</td></tr>
+  <tr><td>High power draw (7&ndash;8 motors, hard pushing, many mechanisms)</td><td><strong>130 m&Omega;</strong></td></tr>
+</table>
+
+<p>Our robot pushes hard, so we use the strictest line: <strong>under 130&nbsp;m&Omega; for matches, 130&ndash;200 for
+practice, over 200 retire it</strong>.</p>
+
+<p>goBILDA also recommends using your batteries <strong>in order from lowest IR to highest</strong> at competitions:
+best batteries first, and the high-IR ones for practice.</p>
+
+<div class="blk blk-hint">
+  <div class="blk-head">Why the robot reads a bit higher than the charger</div>
+  <p>The charger measures only the battery. On the robot, the current also flows through the Floodgate power switch,
+  wires and connectors, which add a little more resistance. Our robot measured about 130&nbsp;m&Omega; for the
+  <em>whole path</em>. In the <em>Measuring Power</em> lesson you can compare the two numbers to see how much your
+  wiring adds.</p>
+</div>
+
+<hr>
+
+<h2>Wrap-up</h2>
+<ul>
+  <li><strong>V = I &times; R</strong>: the more current you pull, the more voltage the battery's internal resistance eats.</li>
+  <li>A <strong>brownout</strong> happens when the voltage at the robot falls below about 7&nbsp;V and the hubs reset.</li>
+  <li>Spinning motors <strong>push back</strong> (back-EMF), so cruising is cheap. Stalls are expensive, and
+  <strong>reversals are the most expensive</strong>.</li>
+  <li>On tiles, pushing is limited by <strong>grip</strong>: the wheels slip before the motors stall.</li>
+  <li>A healthy battery (low IR) is the cheapest brownout protection there is. Measure it, label it, use the best ones
+  in matches.</li>
+</ul>
+<p>Next: <em>Measuring Power: The Power Logger</em>, where your robot records all of this itself.</p>

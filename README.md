@@ -109,7 +109,12 @@ The simulator itself is safe to use anywhere. **Deploy → Real Robot** is a
   `/sdcard/FIRST/power_logs`) over the same USB link and graphs them. It only
   reads that folder. It deletes files there only if you tick "delete from robot
   after pull", and only after each file is saved in the browser. Stop the OpMode
-  before pulling.
+  before pulling. Its **Simulator** source opens runs driven in the sim.
+- The simulator models battery sag, motor current and brownouts (a REV hub
+  resets below about 7 V). It registers simulated hubs, a battery voltage sensor
+  and a Floodgate (`floodgate_current`), fit to logs from a real 312 RPM robot.
+  Set each package's battery health (the charger's IR reading) under
+  Settings > robot tuning.
 
 The simulator, the deploy feature and the WiFi Bridge are provided **as-is,
 without warranty of any kind** — see the License below.

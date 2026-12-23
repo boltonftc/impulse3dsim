@@ -5,8 +5,8 @@ import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
 
 // A REV hub (Control Hub's built-in hub or an Expansion Hub), as in the real FTC SDK. On a robot,
 // hardwareMap.getAll(LynxModule.class) lists the hubs so code can read each hub's total input current
-// or set bulk-read caching. The sim has no REV hubs, so getAll(LynxModule.class) returns an empty
-// list; the methods below are inert so code that uses them compiles and runs unchanged in the sim.
+// or set bulk-read caching. The sim registers a simulated Control Hub and Expansion Hub (sim.SimHub)
+// whose getCurrent() comes from the sim's battery/motor power model; bulk caching is a no-op there.
 public class LynxModule implements HardwareDevice {
 
     public enum BulkCachingMode { OFF, AUTO, MANUAL }

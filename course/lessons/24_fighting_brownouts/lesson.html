@@ -1,0 +1,156 @@
+<h1>Fighting Brownouts: Slew Limits and a Battery Guard</h1>
+
+<p>You know <em>why</em> brownouts happen (<em>Power &amp; Brownouts</em>) and you can <em>see</em> them
+(<em>Measuring Power</em>). Now you'll stop them. Three moves, from cheapest to most code:</p>
+<ol>
+  <li><strong>Use healthy batteries</strong> (no code at all, covered in <em>Power &amp; Brownouts</em>).</li>
+  <li><strong>Slew limiting</strong>: stop the drive power from jumping instantly, so slamming the sticks doesn't spike
+  the current.</li>
+  <li><strong>A low-battery guard</strong>: if the battery voltage stays low, drive a little gentler until it recovers,
+  and <em>tell the drive team</em>.</li>
+</ol>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">&#128274; Earn the code</div>
+  <p>The reward is the complete <code>Drivebase.java</code> with both protections, plus the telemetry line for your
+  TeleOp. Score <strong>10 out of 12</strong> on the quiz to unlock it. You need the <code>PowerLogger</code> from
+  <em>Measuring Power</em> first.</p>
+</div>
+
+<hr>
+
+<h2>1. Slew limiting: a dimmer, not a light switch</h2>
+
+<p>Right now, when the driver slams the stick from full forward to full reverse, the motor power jumps from
+<code>+1.0</code> to <code>-1.0</code> in one loop (about 20&nbsp;ms). That's a light switch. Remember from <em>Power
+&amp; Brownouts</em>: reversing while the wheels still spin forward is the <strong>most expensive</strong> moment for
+the battery, 20&ndash;28&nbsp;A on our robot.</p>
+
+<figure>
+  <img src="images/slew_dimmer.jpg" alt="Illustration: a light switch snaps power from -1 to +1 instantly and current spikes to 28 A. A dimmer ramps power smoothly over about 0.27 s and current only rises to about 15 A. The rule: change power by at most 7.5 per second.">
+</figure>
+
+<p><strong>Slew limiting</strong> is a dimmer: each wheel's power may change by at most a set amount per second.
+We use <strong>7.5 per second</strong>:</p>
+<ul>
+  <li>From stopped to full power: 1.0 &divide; 7.5 = <strong>0.13 seconds</strong>.</li>
+  <li>From full forward to full reverse (a change of 2.0): <strong>0.27 seconds</strong>.</li>
+</ul>
+
+<h3>Won't that make the robot feel slow?</h3>
+<p>Barely, and here's the evidence from our real robot logs:</p>
+<ul>
+  <li>In a full-power launch, the <strong>wheels slipped</strong> for the first 0.15&ndash;0.2&nbsp;s. The tiles
+  couldn't grip any harder, so the extra power only spun the wheels.</li>
+  <li>In a reversal, the wheels flipped direction in 0.02&ndash;0.09&nbsp;s, but the <strong>robot</strong> took
+  0.15&ndash;0.30&nbsp;s to actually turn around. The tires were skidding.</li>
+</ul>
+<p>The robot can't speed up or reverse faster than its wheels grip anyway. A 0.13&ndash;0.27&nbsp;s ramp fits inside
+that, so you lose almost nothing, but the giant current spikes go away.</p>
+
+<h3>The code</h3>
+<p>Instead of calling <code>setPower</code> directly, <code>driveFieldCentric()</code> hands the four target powers to
+a helper that moves each wheel toward its target, but no more than <code>MAX_POWER_CHANGE_PER_SEC &times;</code> the
+time since the last loop:</p>
+<pre><code>double step = MAX_POWER_CHANGE_PER_SEC * dt;      // how far power may move this loop
+double change = target[i] - lastPower[i];          // how far it WANTS to move
+change = Math.max(-step, Math.min(step, change));  // clamp it
+lastPower[i] += change;</code></pre>
+<p>Using the real loop time (<code>dt</code>) means the ramp takes the same 0.13&nbsp;s whether your loop is fast or
+slow. One catch: after a long pause (INIT, or a stalled loop), <code>dt</code> could be huge and let the power jump, so
+the code caps <code>dt</code> at 0.1&nbsp;s.</p>
+
+<hr>
+
+<h2>2. The low-battery guard: a thermostat for voltage</h2>
+
+<p>Slew limiting handles the short spikes. But a <strong>tired battery</strong> pushing a defender for several seconds
+can still sag the voltage dangerously low. The guard watches the battery and, if it stays low, gently limits the
+drive:</p>
+
+<table>
+  <tr><th>Setting</th><th>Value</th><th>Why</th></tr>
+  <tr><td><code>LOW_VOLTS</code> / <code>LOW_SECONDS</code></td><td>below <strong>9.0&nbsp;V</strong> for <strong>0.25&nbsp;s</strong></td><td>9&nbsp;V is where the Driver Station warns of brownouts: about 2&nbsp;V of margin above the 7&nbsp;V reset. The quarter second ignores one noisy reading.</td></tr>
+  <tr><td><code>LIMITED_SCALE</code></td><td><strong>70%</strong> drive power</td><td>Less current, so less sag. The robot still drives and pushes, just a bit gentler.</td></tr>
+  <tr><td><code>OK_VOLTS</code> / <code>OK_SECONDS</code></td><td>above <strong>10.0&nbsp;V</strong> for <strong>1&nbsp;s</strong></td><td>Full power comes back only when the battery has clearly recovered.</td></tr>
+</table>
+
+<figure>
+  <img src="images/thermostat_hysteresis.jpg" alt="Illustration: a home thermostat turns heat on below 68 F and off above 70 F. A battery gauge: below 9 V for a quarter second the drive is limited to 70 percent; back above 10 V for 1 s restores full power; the gap is the hysteresis; 7 V is a brownout. The Driver Hub shows LOW BATTERY with a counter.">
+</figure>
+
+<div class="blk blk-key">
+  <div class="blk-head">Key idea: hysteresis</div>
+  <p>Why turn on at 9&nbsp;V but off at 10&nbsp;V? If both were 9&nbsp;V, limiting the drive would raise the voltage
+  above 9, the guard would turn off, the voltage would drop again... and it would flicker on and off every loop. A home
+  thermostat does the same thing: heat on below 68&deg;, off above 70&deg;. That gap is called
+  <strong>hysteresis</strong>.</p>
+</div>
+
+<h3>Why watch voltage and not current?</h3>
+<ul>
+  <li><strong>Voltage is what actually browns out the hubs</strong>, not current.</li>
+  <li>The same 20&nbsp;A is fine on a healthy battery and a brownout on a tired one. A voltage limit automatically
+  accounts for battery health, wiring and temperature.</li>
+  <li>It needs no Floodgate and no calibration: every REV hub measures its own battery voltage.</li>
+</ul>
+<p>Each voltage reading is a separate trip to the hub (it isn't part of the bulk read), so the guard reads it only
+<strong>10 times a second</strong>, not every loop.</p>
+
+<h3>Never silent: tell the drive team</h3>
+<p>A robot that suddenly drives slower without saying why is confusing. The guard's message goes at the
+<strong>very top</strong> of the Driver Station telemetry, so the drive coach can't miss it:</p>
+<pre><code>!! LOW BATTERY 8.6V - DRIVE LIMITED TO 70% !!     (while it's limiting)
+Battery dips this match: 2 (lowest 8.3V)         (afterwards)</code></pre>
+<p>Telemetry shows lines in the order the code adds them, so this has to be the <strong>first</strong>
+<code>addLine</code> in your loop. The logger also records <code>drive_limited</code>, so GET LOGS shows a
+<strong>LIMITED</strong> lane exactly when it happened.</p>
+
+<hr>
+
+<h2>3. Prove it in the simulator</h2>
+<ol>
+  <li>Set <strong>Settings &rarr; robot tuning &rarr; battery health</strong> to <strong>300&nbsp;m&Omega;</strong>
+  (a battery that should be retired).</li>
+  <li><strong>Before</strong> adding the code: drive hard. Slam forward/reverse, flip the turn triggers, push the wall
+  for a few seconds. Watch for the red <strong>BROWNOUT</strong> banner.</li>
+  <li>Add the code (reward), INIT and START, and drive <strong>the same way</strong>.</li>
+  <li><strong>GET LOGS &rarr; Simulator</strong>: load both runs and <strong>Shift-click</strong> to compare them.</li>
+</ol>
+
+<p>Here's what we measured doing exactly that:</p>
+<table>
+  <tr><th>Same tired battery, same driving</th><th>Before</th><th>With slew limit + guard</th></tr>
+  <tr><td>Peak current</td><td>30.4 A</td><td><strong>15.9 A</strong></td></tr>
+  <tr><td>Loops above 20 A</td><td>28</td><td><strong>0</strong></td></tr>
+  <tr><td>Lowest battery reading</td><td>6.6 V</td><td><strong>8.1 V</strong></td></tr>
+  <tr><td>Brownouts</td><td>3</td><td><strong>0</strong></td></tr>
+</table>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">Your turn: tune it</div>
+  <ul>
+    <li>Set <code>MAX_POWER_CHANGE_PER_SEC</code> to 3.0. What happens to the current spikes? How does driving feel?
+    Then try 20. Where is the sweet spot?</li>
+    <li>Set <code>LOW_VOLTS</code> to 8.0. Do you get more brownouts on the 300&nbsp;m&Omega; battery? Fewer warnings
+    on a good one?</li>
+    <li>With a <strong>healthy</strong> 110&nbsp;m&Omega; battery, does the guard ever kick in? (It shouldn't. That's
+    the point: it only steps in when something is wrong.)</li>
+  </ul>
+</div>
+
+<h2>4. On the real robot</h2>
+<p>Deploy, drive your normal hard test, and pull the log. Look at three things: the peak current around reversals,
+the <strong>LIMITED</strong> lane (it should stay empty with a good battery), and the loop time (the new code should
+barely change it). If the guard fires a lot with a <em>good</em> battery, check your wiring and connectors before you
+change the thresholds.</p>
+
+<h2>Wrap-up</h2>
+<ul>
+  <li><strong>Healthy batteries</strong> first: cheapest and most effective.</li>
+  <li><strong>Slew limiting</strong> removes the short, huge spikes, and costs almost nothing because the wheels can't
+  grip any faster.</li>
+  <li><strong>The guard</strong> watches <em>voltage</em> with hysteresis, steps in only when the battery really sags,
+  and always tells the drive team.</li>
+  <li>Measure before and after. The log is your proof.</li>
+</ul>

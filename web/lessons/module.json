@@ -265,7 +265,39 @@
       "code": false,
       "html": true,
       "folder": "21_feeder_motor",
-      "description": "The recipe again, on a goBILDA feeder motor that lifts pollen to the Indexer: a STOP_POWER constant, BRAKE at zero power, and ONE button running TWO subsystems at once (hold X: Indexer and feeder both feed). Works in the simulator. Score 14 of 15 to unlock the code.",
+      "description": "The recipe again, on a goBILDA feeder motor that lifts pollen to the Indexer: a STOP_POWER constant, BRAKE at zero power, and ONE button running TWO subsystems at once (hold X: Indexer and feeder both feed).             Works in the simulator. Score 14 of 15 to unlock the code.",
+      "quiz": true,
+      "reward": true
+    },
+    {
+      "id": "22_power_brownouts",
+      "title": "Power & Brownouts: Why Robots Suddenly Go Dead",
+      "tier": "power",
+      "code": false,
+      "html": true,
+      "folder": "22_power_brownouts",
+      "description": "Voltage, current and resistance as water in a hose; a battery's hidden kink (internal resistance) and voltage sag; why a spinning motor pushes back (back-EMF) and why reversing is the most expensive move; real current data from a 312 RPM robot; a current budget; and checking battery health with the Hitec RDX2 200 charger. Interactive widgets, no coding.",
+      "quiz": true
+    },
+    {
+      "id": "23_power_logger",
+      "title": "Measuring Power: The Power Logger",
+      "tier": "power",
+      "code": false,
+      "html": true,
+      "folder": "23_power_logger",
+      "description": "Make the robot record its own battery current and voltage every loop (a flight recorder): wire and configure a goBILDA Floodgate, turn on bulk caching, add PowerLogger with a few lines in Robot, Drivebase and your TeleOp, then read the runs in PIT > GET LOGS (Simulator or Robot USB). Works in the simulator. Score 10 of 12 to unlock the code.",
+      "quiz": true,
+      "reward": true
+    },
+    {
+      "id": "24_fighting_brownouts",
+      "title": "Fighting Brownouts: Slew Limits and a Battery Guard",
+      "tier": "power",
+      "code": false,
+      "html": true,
+      "folder": "24_fighting_brownouts",
+      "description": "Stop brownouts with two small Drivebase changes: a slew limit (power changes at most 7.5 per second) that removes the 20-30 A reversal spikes, and a low-battery guard with hysteresis (below 9 V for 0.25 s -> 70% drive until above 10 V for 1 s) that always tells the drive team. Prove it in the simulator with a tired battery. Score 10 of 12 to unlock the code.",
       "quiz": true,
       "reward": true
     }

@@ -1,0 +1,188 @@
+{
+  "title": "Power & Brownouts Quiz",
+  "draw": 10,
+  "pass": 0.8,
+  "intro": "10 questions drawn from a pool of 30. You need 8 out of 10. Use the widgets in the lesson to check your thinking.",
+  "questions": [
+    {
+      "q": "In the water-hose picture of electricity, what does VOLTAGE stand for?",
+      "correct": "The pressure pushing the water",
+      "wrong": ["How much water flows each second", "How narrow the hose is", "How long the hose is"],
+      "explain": "Voltage is the push (pressure). Current is the flow, resistance is how narrow the pipe is."
+    },
+    {
+      "q": "In the water-hose picture, what does CURRENT (amps) stand for?",
+      "correct": "How much water flows each second",
+      "wrong": ["The pressure pushing the water", "How narrow the hose is", "How full the tank is"],
+      "explain": "Current is the amount flowing. More current = more water per second."
+    },
+    {
+      "q": "Which equation is Ohm's law?",
+      "correct": "voltage = current x resistance",
+      "wrong": ["current = voltage x resistance", "resistance = voltage x current", "voltage = current + resistance"],
+      "explain": "V = I x R. The pressure lost across a narrow spot equals the flow times the narrowness."
+    },
+    {
+      "q": "What is a battery's internal resistance most like in the water picture?",
+      "correct": "A kink in the hose right at the tank",
+      "wrong": ["A bigger water tank", "A faster water pump", "A leak at the far end of the hose"],
+      "explain": "The kink sits inside the battery. The more you pull through it, the more pressure you lose before the water reaches the robot."
+    },
+    {
+      "q": "A robot pulls 20 A from a battery path with 0.13 ohm of resistance. About how much voltage is lost?",
+      "correct": "About 2.6 V",
+      "wrong": ["About 0.13 V", "About 20 V", "About 13 V"],
+      "explain": "V = I x R = 20 A x 0.13 ohm = 2.6 V lost inside the battery and wiring."
+    },
+    {
+      "q": "A charged battery rests at 12.8 V. The robot pulls 28 A through 0.13 ohm. About what voltage reaches the robot?",
+      "correct": "About 9.2 V",
+      "wrong": ["About 12.8 V", "About 3.6 V", "About 15.4 V"],
+      "explain": "28 x 0.13 = 3.6 V lost, and 12.8 - 3.6 = 9.2 V reaches the robot."
+    },
+    {
+      "q": "What is a brownout on an FTC robot?",
+      "correct": "Voltage falls so low the REV hubs reset",
+      "wrong": ["A motor overheats and shuts itself off", "The code throws an error and crashes", "The battery runs completely empty"],
+      "explain": "Below about 7 V the hubs reset and the robot goes dead for a moment, even though nothing is broken."
+    },
+    {
+      "q": "Below roughly what voltage do the REV hubs reset (brown out)?",
+      "correct": "About 7 V",
+      "wrong": ["About 11 V", "About 12.8 V", "About 3 V"],
+      "explain": "About 7 V. Around 9 V the Driver Station starts warning that a brownout is close."
+    },
+    {
+      "q": "Why does a TIRED battery cause more brownouts than a fresh one?",
+      "correct": "Its internal resistance is higher, so it sags more",
+      "wrong": ["It holds less charge, so it shuts off", "It makes the motors spin backward", "It lowers the motors' stall current"],
+      "explain": "Higher IR means more voltage lost for the same current: same robot, deeper dips."
+    },
+    {
+      "q": "If you spin a motor's shaft by hand with its wires connected to a multimeter, what do you see?",
+      "correct": "The motor makes a voltage",
+      "wrong": ["Nothing, motors only use electricity", "The motor heats up a lot", "The multimeter shows negative ohms"],
+      "explain": "A motor is also a generator. Spinning it makes voltage, just like a bike-light dynamo."
+    },
+    {
+      "q": "What is back-EMF?",
+      "correct": "The voltage a spinning motor makes that pushes back",
+      "wrong": ["The current that leaks out of the battery", "Extra voltage the hub adds at full power", "A safety fuse inside every motor"],
+      "explain": "A spinning motor generates a voltage that opposes the battery. The faster it spins, the bigger the push-back."
+    },
+    {
+      "q": "Why does the robot draw only about 3 A while cruising at full speed?",
+      "correct": "The spinning motors push back almost as hard",
+      "wrong": ["The battery limits current at full speed", "The hub turns two motors off at top speed", "Mecanum wheels need no power once moving"],
+      "explain": "Back-EMF nearly cancels the battery voltage, leaving little to push current through."
+    },
+    {
+      "q": "What is a motor's stall current?",
+      "correct": "The current it draws when held stopped",
+      "wrong": ["The current at full free-spinning speed", "The current while the robot is turned off", "The smallest current that moves the robot"],
+      "explain": "Stopped means no back-EMF, so the full battery voltage drives current through the motor's wire: about 9.2 A for a goBILDA 5203."
+    },
+    {
+      "q": "Which moment pulls the MOST current from the battery?",
+      "correct": "Slamming from full forward to full reverse",
+      "wrong": ["Cruising at full speed in a straight line", "Holding a steady full-speed spin", "Sitting still with the flywheel at speed"],
+      "explain": "During a reversal the wheels still spin forward, so battery and back-EMF push the same way. Current can exceed stall."
+    },
+    {
+      "q": "Why can reversing pull MORE than stall current?",
+      "correct": "Battery and back-EMF push the same direction",
+      "wrong": ["The motor's wires get shorter in reverse", "Reverse gearing has more resistance", "The hub doubles the voltage in reverse"],
+      "explain": "Normally back-EMF opposes the battery. While the wheel is still moving the 'wrong' way, it adds to it."
+    },
+    {
+      "q": "In our real data, what caused the biggest current spikes (20-28 A)?",
+      "correct": "Flipping the turn triggers side to side",
+      "wrong": ["Driving straight at top speed", "Holding a steady spin", "Running the intake for a long time"],
+      "explain": "The spikes came from changing direction. A steady full spin only took about 5 A."
+    },
+    {
+      "q": "When our robot pushed a wall at full power, about how much current did it draw?",
+      "correct": "About 13 A",
+      "wrong": ["About 3 A", "About 37 A", "About 60 A"],
+      "explain": "About 13 A, because the wheels slipped on the tiles instead of stalling."
+    },
+    {
+      "q": "Why did pushing a wall draw LESS current than a full stall would?",
+      "correct": "The wheels slipped and kept spinning",
+      "wrong": ["The wall pushed electricity back", "The battery turned the motors down", "Pushing uses only two of the four motors"],
+      "explain": "Slipping wheels keep turning at about half speed, so there is still some back-EMF."
+    },
+    {
+      "q": "In the launch chart, the wheels sped up faster than the robot. What does that mean?",
+      "correct": "The wheels were slipping on the tiles",
+      "wrong": ["The Pinpoint was reading too slow", "The motors were wired backward", "The battery was too fresh"],
+      "explain": "The motors could push harder than the tiles could grip, so the extra just spun the wheels."
+    },
+    {
+      "q": "Switching from 312 RPM to 468 RPM gearing makes pushing draw more current. Why?",
+      "correct": "Each motor needs more torque to push as hard",
+      "wrong": ["Faster wheels have less grip", "468 motors have a higher stall current", "The battery sags less at 468"],
+      "explain": "Gearing for speed trades away torque, so the motors work harder (more amps) to give the same push."
+    },
+    {
+      "q": "In the current budget, why does it matter what happens AT THE SAME MOMENT?",
+      "correct": "Currents happening together add up",
+      "wrong": ["The battery only powers one thing at a time", "Mechanisms take turns using power", "Only the biggest current counts"],
+      "explain": "The battery supplies everything at once, so simultaneous draws add, and so does the sag."
+    },
+    {
+      "q": "About how much current does the flywheel draw while just holding its speed?",
+      "correct": "About 2 A",
+      "wrong": ["About 11 A", "About 28 A", "Nothing at all"],
+      "explain": "Spin-up from a stop is about 11 A once. Holding speed only needs about 2 A."
+    },
+    {
+      "q": "What does the Hitec RDX2 200's Battery Resistance Meter tell you?",
+      "correct": "The battery's internal resistance",
+      "wrong": ["How many matches the battery has left", "The motors' stall current", "How fast the robot can drive"],
+      "explain": "It measures internal resistance (IR) in milliohms. Lower is healthier."
+    },
+    {
+      "q": "To compare batteries fairly, how should you measure their internal resistance?",
+      "correct": "Charged and rested, at room temperature",
+      "wrong": ["Right after a hard match, still warm", "When the battery is almost empty", "Outside on a cold day"],
+      "explain": "Same conditions every time: fully charged, rested, room temperature, same charger."
+    },
+    {
+      "q": "For a high-power robot, goBILDA suggests moving a battery out of match use above about...",
+      "correct": "130 milliohms",
+      "wrong": ["30 milliohms", "1,300 milliohms", "13 milliohms"],
+      "explain": "goBILDA's guidance: about 200 for low-power robots, 160 for average robots, 130 for high-power robots."
+    },
+    {
+      "q": "In what order does goBILDA suggest using your batteries at a competition?",
+      "correct": "Lowest internal resistance first",
+      "wrong": ["Highest internal resistance first", "Newest label first, no matter the IR", "Whichever battery is closest"],
+      "explain": "Use the healthiest (lowest IR) batteries first and keep the high-IR ones for practice."
+    },
+    {
+      "q": "Why does the robot's measured resistance read a bit higher than the charger's number?",
+      "correct": "Switch, wires and connectors add resistance",
+      "wrong": ["The charger rounds every number down", "The robot measures in different units", "Batteries get healthier on the charger"],
+      "explain": "On the robot, current also flows through the switch, wires, connectors and Floodgate."
+    },
+    {
+      "q": "Why put your battery's IR into the simulator's battery health setting?",
+      "correct": "So the simulated robot sags like the real one",
+      "wrong": ["So the simulator charges the battery", "So the robot drives faster in the sim", "So the Driver Hub shows the IR"],
+      "explain": "The sim's battery model uses that number to predict voltage sag and brownouts."
+    },
+    {
+      "q": "What does the Driver Station start doing around 9 V?",
+      "correct": "Warning that a brownout is close",
+      "wrong": ["Shutting off the robot completely", "Charging the battery back up", "Lowering the motors' top speed"],
+      "explain": "About 9 V is the warning zone. About 7 V is where the hubs actually reset."
+    },
+    {
+      "q": "Which is the cheapest, easiest protection against brownouts?",
+      "correct": "Using a healthy, low-IR battery",
+      "wrong": ["Driving with the flywheel always off", "Never using full power", "Adding a second Control Hub"],
+      "explain": "A good battery sags less for every amp. Measure, label, and use your best batteries in matches."
+    }
+  ]
+}

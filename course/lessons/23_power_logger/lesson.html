@@ -1,0 +1,146 @@
+<h1>Measuring Power: The Power Logger</h1>
+
+<p>In <em>Power &amp; Brownouts</em> you saw what our robot's battery does when it drives, pushes and reverses. Now
+your robot will record that itself. Like an airplane's <strong>flight recorder</strong>, it writes a line to a file
+<strong>every loop</strong>: how much current the battery gives, its voltage, what the driver did, and what the drive
+motors were told. After a match you open the file and see exactly what happened, including the moment right before a
+brownout.</p>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">&#128274; Earn the code</div>
+  <p>The reward is the complete <code>PowerLogger</code> class plus every line you add to <code>Robot</code>,
+  <code>Drivebase</code> and your TeleOp. Score <strong>10 out of 12</strong> on the quiz to unlock it.</p>
+</div>
+
+<p><strong>Works in the simulator:</strong> the simulator has simulated REV hubs, a battery and a Floodgate, so your
+logger records real-looking data there too. Open it with <strong>PIT &rarr; GET LOGS &rarr; Simulator</strong>.</p>
+
+<hr>
+
+<h2>1. What gets recorded</h2>
+
+<table>
+  <tr><th>Column</th><th>What it is</th><th>How often</th></tr>
+  <tr><td><code>t_s</code>, <code>op_t</code></td><td>seconds since logging started / since START</td><td>every loop</td></tr>
+  <tr><td><code>dt_ms</code></td><td>how long the last loop took (milliseconds)</td><td>every loop</td></tr>
+  <tr><td><code>floodgate_a</code></td><td>total battery current from the goBILDA Floodgate</td><td>every loop</td></tr>
+  <tr><td><code>control_hub_a</code>, <code>expansion_hub_a</code></td><td>each REV hub's own current reading</td><td>a few times a second</td></tr>
+  <tr><td><code>battery_v</code></td><td>battery voltage, as the hub sees it</td><td>a few times a second</td></tr>
+  <tr><td><code>g1_lx</code> &hellip; <code>g1_btn</code></td><td>gamepad 1 sticks, triggers and buttons</td><td>every loop</td></tr>
+  <tr><td><code>cmd_fl</code> &hellip; <code>cmd_br</code></td><td>the four drive powers Drivebase sent</td><td>every loop</td></tr>
+  <tr><td><code>drive_scale</code>, <code>drive_limited</code></td><td>the low-battery guard (next lesson)</td><td>every loop</td></tr>
+</table>
+
+<p>One line is about 120 characters, so a whole 2:30 match is about <strong>1&nbsp;MB</strong>. The logger keeps the
+newest 30 files and deletes older ones, so the Control Hub never fills up.</p>
+
+<h2>2. The hardware: a goBILDA Floodgate</h2>
+
+<p>The REV hubs can each report their own current, but only a few times a second, and they lag behind. The
+<strong>goBILDA Floodgate</strong> is the robot's main power switch with a current sensor built in. All the
+battery current flows through it, and it puts out a voltage from 0 to 3.3&nbsp;V that tells
+you the <strong>total current</strong>: about <strong>24&nbsp;amps for every volt</strong>. Plug that signal into an
+<strong>analog port</strong> and the code can read it every loop.</p>
+
+<figure>
+  <img src="images/floodgate_wiring.jpg" alt="Illustration: 12 V battery into the goBILDA Floodgate power switch, then the Control Hub and Expansion Hub. A thin sensor cable runs from the Floodgate's sensor output to analog port 0 on the Expansion Hub. Robot Configuration: Expansion Hub, Analog Input 0, name floodgate_current.">
+</figure>
+
+<ol>
+  <li><strong>Wire it:</strong> connect the Floodgate's current-sense output to <strong>analog port 0 on the Expansion
+  Hub</strong>. Follow goBILDA's Floodgate wiring guide for the connector.</li>
+  <li><strong>Configure it:</strong> on the Driver Hub, under <em>Configure Robot</em> &rarr; Expansion Hub &rarr;
+  <em>Analog Input Devices</em>, set port 0 to <strong>Analog Input</strong> and name it exactly
+  <code>floodgate_current</code>.</li>
+</ol>
+
+<div class="blk blk-hint">
+  <div class="blk-head">No Floodgate yet?</div>
+  <p>The logger still works. It just leaves the Floodgate columns empty and you use the hubs' own current readings
+  instead (slower, but fine for learning). It never crashes because a device is missing.</p>
+</div>
+
+<h2>3. Bulk caching: one trip instead of many</h2>
+
+<p>Every time your code reads a sensor or an encoder, the Control Hub's computer sends a message to the hub's chip and
+waits for the answer: about <strong>2&ndash;3 milliseconds</strong> per read. Ten reads per loop is like walking to the
+store ten times for ten items.</p>
+
+<figure>
+  <img src="images/bulk_caching.jpg" alt="Illustration: without caching, a tired student walks back and forth between YOUR CODE and the HUB for one item per trip (slow loop). With caching, one trip with a list brings back all motors, encoders and sensors (fast loop).">
+</figure>
+
+<p><strong>Bulk caching</strong> is the shopping list: one trip brings back <em>every</em> encoder and sensor value on
+that hub. In <code>AUTO</code> mode the SDK fetches a fresh list automatically when you read something a second time.
+It's three lines at the top of the <code>Robot</code> constructor:</p>
+<pre><code>for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+    hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+}</code></pre>
+<p>Hub currents and battery voltage are <em>not</em> part of the bulk read, so the logger reads only one of them per
+loop, taking turns. That's why those columns update a few times a second instead of every loop.</p>
+
+<hr>
+
+<h2>4. Add it: the recipe</h2>
+
+<h3>Step 1: Add <code>PowerLogger.java</code></h3>
+<p>It's a complete class (in the reward). Read its comments: they explain the design choices. The most important
+one: <strong>a logger must never crash the robot</strong>. Every problem just turns logging off and shows why on
+telemetry.</p>
+
+<h3>Step 2: <code>Robot.java</code></h3>
+<p>Add the bulk-caching loop at the top of the constructor (above), a field, build the logger <strong>last</strong>,
+and call it from the scheduler:</p>
+<pre><code>public final PowerLogger power;          // with the other fields
+
+power = new PowerLogger(hardwareMap);    // at the END of the constructor
+
+power.update();                          // in update(), after the subsystems loop</code></pre>
+
+<h3>Step 3: <code>Drivebase.java</code></h3>
+<p>Right after the four <code>setPower</code> calls in <code>driveFieldCentric()</code>, report what you sent:</p>
+<pre><code>PowerLogger.setDrive(fl / max * DRIVE_SPEED_SCALE, fr / max * DRIVE_SPEED_SCALE,
+                     bl / max * DRIVE_SPEED_SCALE, br / max * DRIVE_SPEED_SCALE);</code></pre>
+<p><code>setDrive</code> is <code>static</code>: Drivebase doesn't need a reference to the logger. It just drops the
+four numbers where the logger will pick them up. Do the same with zeros in <code>stop()</code>.</p>
+
+<h3>Step 4: your TeleOp</h3>
+<pre><code>Robot robot = new Robot(hardwareMap);
+robot.power.attach(this);                // the OpMode's name, gamepad 1 and START time
+
+robot.power.addTelemetry(telemetry);     // just before telemetry.update()</code></pre>
+<p>Autos can skip <code>attach</code>. The log still works, just without gamepad columns.</p>
+
+<hr>
+
+<h2>5. Try it in the simulator</h2>
+<ol>
+  <li>INIT and START your TeleOp. Telemetry should say <code>Power log : logging power_...csv</code>.</li>
+  <li>Drive hard: full-power launches, slam forward-to-reverse, flip the turn triggers, push the field wall.</li>
+  <li>Press <strong>STOP</strong>. Then <strong>PIT &rarr; GET LOGS &rarr; Simulator</strong> and load your run.</li>
+  <li>Find the events list on the right. Click a <em>reversal</em> event. Does the current spike look like our real
+  robot's in the last lesson?</li>
+  <li>Open <strong>Settings &rarr; robot tuning &rarr; battery health</strong>, set it to 300&nbsp;m&Omega; (a tired
+  battery) and drive the same way. Load both runs and <strong>Shift-click</strong> to compare them.</li>
+</ol>
+
+<h2>6. On the real robot</h2>
+<ol>
+  <li>Deploy, run your TeleOp, drive, then <strong>STOP</strong> the OpMode (that saves the file).</li>
+  <li>Plug the Control Hub into the computer with the same USB cable you use for Deploy.</li>
+  <li><strong>PIT &rarr; GET LOGS &rarr; Robot (USB)</strong>, tick the runs, <strong>Pull</strong>. They're saved in the
+  browser, so you can study them later with the robot unplugged. <strong>&#11015; Export CSV</strong> saves them as
+  files.</li>
+</ol>
+
+<div class="blk blk-key">
+  <div class="blk-head">Key idea</div>
+  <p>Measure first, then fix. With a log you can <em>prove</em> what causes a brownout (which battery, which move,
+  which mechanism), instead of guessing.</p>
+</div>
+
+<h2>7. Calibrating the Floodgate (optional)</h2>
+<p>The Floodgate's 24.24 A/V is goBILDA's nominal number, and the hubs' own current readings aren't perfect either. On
+our robot the two agreed within about 10%. In GET LOGS, <strong>&#9878; Calibrate Floodgate</strong> fits the Floodgate
+against the hub readings from your own log and gives you numbers to paste into <code>FLOODGATE_AMPS_PER_V</code> and
+<code>FLOODGATE_OFFSET_V</code>. A clamp meter on the battery wire is the best referee if you have one.</p>

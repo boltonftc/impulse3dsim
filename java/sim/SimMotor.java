@@ -45,6 +45,11 @@ public class SimMotor implements DcMotorEx {
     @Override public void setVelocity(double angularRate) { this.velocity = angularRate; this.setPowerCalls++; }
     @Override public double getVelocity() { return velocity; }
 
+    /** Sim only: the modeled encoder speed of the motor SHAFT (ticks/s); getVelocity() applies the direction like a real hub. */
+    public void simReportShaftVelocity(double shaftTicksPerSec) {
+        this.velocity = direction == Direction.REVERSE ? -shaftTicksPerSec : shaftTicksPerSec;
+    }
+
     // DcMotor
     @Override public void setMode(RunMode mode) { this.mode = mode; }
     @Override public RunMode getMode() { return mode; }

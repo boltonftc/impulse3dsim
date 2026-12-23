@@ -55,6 +55,15 @@ public class OpModeHost {
     static native void telemetry(int slot, String text);
     // Java -> JS run state: 1 compiling, 2 initialized, 3 running, 4 stopped, 5 error.
     static native void status(int slot, int code, String msg);
+    // JS -> Java robot tuning for the power model: drive speed (= gear ratio) and battery internal resistance (milliohm).
+    static native double simDriveScale(int slot);
+    static native double simBatteryMohm(int slot);
+    // Java -> JS battery state for the Driver Hub header and the brownout banner (brownout: 1 while the hubs are resetting).
+    static native void power(int slot, double volts, double amps, int brownout, int brownouts);
+    // Java -> JS the power logs PowerLogger left on the sim's disk: "name|bytes|epochMs" joined by ';' (GET LOGS > Simulator).
+    static native void logFiles(int slot, String list);
+
+    static final String SIM_LOG_DIR = "/files/power_logs";
 
     static final String DEFAULT_FQN = "org.firstinspires.ftc.teamcode.MecanumTeleOp";
     static final double SHOOTER_MAXV = 30.0;   // rad/s that maps to a full-speed flywheel visual
@@ -74,6 +83,7 @@ public class OpModeHost {
         for (int i = 0; i < SLOTS; i++) runners[i] = new Runner(i);
         System.out.println("RUNNER_READY slots=" + SLOTS);
         for (int i = 0; i < SLOTS; i++) status(i, 0, "idle");
+        reportLogs(0);
         while (true) {
             for (Runner r : runners) {
                 try { r.service(); }
@@ -253,6 +263,13 @@ public class OpModeHost {
             final IMUImpl imu = new IMUImpl(slot);
             hw.put("imu", imu);
 
+            // simulated REV hubs + battery + goBILDA Floodgate (Expansion Hub analog port 0), all driven by
+            // the power model below, so PowerLogger and brownout code run unchanged. A fresh battery each INIT.
+            final SimPower power = new SimPower();
+            hw.put("Control Hub", new SimHub("Control Hub", true, power));
+            hw.put("Expansion Hub 2", new SimHub("Expansion Hub 2", false, power));
+            hw.put("floodgate_current", new SimFloodgate("floodgate_current", power));
+
             // fresh classloader each run so an edited+recompiled class is picked up
             ClassLoader loader = new FilesLoader(OpModeHost.class.getClassLoader(), outDir);
             final LinearOpMode op = (LinearOpMode) loader.loadClass(fqn)
@@ -302,7 +319,30 @@ public class OpModeHost {
                     op.gamepad1.guide             = (gb & (1 << 13)) != 0;
 
                     ChassisVelocity cv = drive.sample(dt);
-                    publish(s, cv.vx(), cv.vy(), cv.omega());
+                    // power model: drive powers as the wheels see them (left side mirrored, as in SimDrivetrain)
+                    // and the robot's real motion in its own frame (inches/s; spin clockwise = +)
+                    double yaw = simYaw(s), vZ = simVelZ(s) * 39.37, vX = simVelX(s) * 39.37;
+                    double fwdIn = vZ * Math.cos(yaw) + vX * Math.sin(yaw);
+                    double rightIn = vZ * Math.sin(yaw) - vX * Math.cos(yaw);
+                    double shooterRpm = shooter.getVelocity() / 28.0 * 60.0;
+                    power.update(dt, new double[] { -fl.getEffectivePower(), fr.getEffectivePower(), -bl.getEffectivePower(), br.getEffectivePower() },
+                            fwdIn, rightIn, -simYawRate(s),
+                            Math.max(0, shooter.getEffectivePower()), shooterRpm, intake.getEffectivePower(),
+                            Math.max(Math.abs(feederMotor.getEffectivePower()), Math.abs(feeder.getEffectivePower())),
+                            simDriveScale(s), simBatteryMohm(s));
+                    power(s, power.batteryVolts(), power.totalAmps(), power.isBrownedOut() ? 1 : 0, power.brownoutCount());
+                    // drive encoders: goBILDA 5203 = 537.7 ticks per motor turn on a 104 mm wheel, read as if the
+                    // motor drives the wheel directly (PowerLogger's default WHEEL_TURNS_PER_MOTOR_TURN = 1.0), so
+                    // logged wheel speeds match the robot's real surface speed whatever the drive speed setting is.
+                    // The left motors turn backwards to roll forward (mirror image), so their shafts read negative.
+                    double tpi = 537.7 / (Math.PI * (104.0 / 25.4));
+                    fl.simReportShaftVelocity(-power.wheelInPerSec(0) * tpi);
+                    fr.simReportShaftVelocity( power.wheelInPerSec(1) * tpi);
+                    bl.simReportShaftVelocity(-power.wheelInPerSec(2) * tpi);
+                    br.simReportShaftVelocity( power.wheelInPerSec(3) * tpi);
+                    boolean dark = power.isBrownedOut();   // hubs resetting: no motor moves until they come back
+                    if (dark) publish(s, 0, 0, 0);
+                    else publish(s, cv.vx(), cv.vy(), cv.omega());
                     pinpoint.simUpdate();   // refresh ground-truth pose so a Pedro Follower reading pinpoint.update() sees fresh data
 
                     // Flywheel closed loop: inject the modeled encoder speed BACK into the shooter motor so
@@ -312,13 +352,14 @@ public class OpModeHost {
                     double shooterPow = Math.max(-1.0, Math.min(1.0, shooter.getEffectivePower()));
                     double feedPow = Math.abs(feederMotor.getEffectivePower()) > Math.abs(feeder.getEffectivePower())
                             ? feederMotor.getEffectivePower() : feeder.getEffectivePower();
-                    mech(s, intake.getEffectivePower(), feedPow, shooterPow, hood.getPosition(), dumpServo.getPosition(), turret.getPulseFraction(), extractor.getEffectivePosition());
+                    mech(s, dark ? 0 : intake.getEffectivePower(), dark ? 0 : feedPow, dark ? 0 : shooterPow, hood.getPosition(), dumpServo.getPosition(), turret.getPulseFraction(), extractor.getEffectivePosition());
 
                     samples++;
                     // ~60 Hz control rate; under CheerpJ this loop shares the browser main thread, so a tighter sleep starves rendering.
                     try { Thread.sleep(16); } catch (InterruptedException e) { break; }
                 }
                 System.out.println("HOST_DONE[" + s + "] samples=" + samples);
+                reportLogs(s);
             }, "sampler-" + slot);
             sampler.start();
         }
@@ -346,6 +387,23 @@ public class OpModeHost {
                 current = null;
             }
             publish(slot, 0, 0, 0);
+        }
+    }
+
+    // Tell the page which power logs are on the sim's disk (PowerLogger falls back to SIM_LOG_DIR when it
+    // can't create /sdcard on a real Control Hub). The page reads them with cheerpOSGetFileBlob.
+    static void reportLogs(int slot) {
+        try {
+            File[] fs = new File(SIM_LOG_DIR).listFiles();
+            StringBuilder sb = new StringBuilder();
+            if (fs != null) for (File f : fs) {
+                if (!f.isFile() || !f.getName().endsWith(".csv")) continue;
+                if (sb.length() > 0) sb.append(';');
+                sb.append(f.getName()).append('|').append(f.length()).append('|').append(f.lastModified());
+            }
+            logFiles(slot, sb.toString());
+        } catch (Throwable t) {
+            System.out.println("LOG_LIST_ERR " + t);
         }
     }
 

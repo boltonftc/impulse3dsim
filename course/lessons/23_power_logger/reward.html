@@ -1,0 +1,351 @@
+<p>Add these to your code package. Everything is safe on a robot <strong>without</strong> a Floodgate (those columns stay empty), and it works in the simulator, which has simulated hubs, a battery and a Floodgate.</p>
+<p><strong>Driver Hub configuration:</strong> Expansion Hub &rarr; Analog Input Devices &rarr; port 0 &rarr; <em>Analog Input</em>, named <code>floodgate_current</code> (wire the Floodgate&rsquo;s current-sense output there).</p>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 1. New file: <code>PowerLogger.java</code></span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>package org.firstinspires.ftc.teamcode;
+
+import com.qualcomm.hardware.lynx.LynxModule;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+import com.qualcomm.robotcore.hardware.AnalogInput;
+import com.qualcomm.robotcore.hardware.Gamepad;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+
+import org.firstinspires.ftc.robotcore.external.Telemetry;
+import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+
+import java.io.BufferedWriter;
+import java.io.File;
+import java.io.FileWriter;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/*
+ * ============================================================================
+ *  PowerLogger  --  records the robot&#x27;s battery current and voltage (CSV file)
+ * ============================================================================
+ *
+ *  Every loop it writes one line to a CSV file: the time, the loop time, the goBILDA Floodgate&#x27;s
+ *  current reading, gamepad 1, and the four drive powers. A few times a second it also reads each
+ *  REV hub&#x27;s own current and the battery voltage (those reads are slower, so they take turns).
+ *
+ *  On the robot the files go to /sdcard/FIRST/power_logs on the Control Hub; in the simulator they
+ *  go to the sim&#x27;s own disk. Open them with PIT &gt; GET LOGS (Robot (USB) or Simulator).
+ *
+ *  Design choices (read these!):
+ *    - It must NEVER crash the OpMode. Every problem just turns the logger off and says why.
+ *    - Writes go into a memory buffer and are saved twice a second, so the file doesn&#x27;t slow the loop.
+ *    - Hub currents and battery voltage are each a separate trip to the hub, so only ONE is read per
+ *      tick, about 15 times a second in total.
+ *    - Numbers are written with a fast formatter (String.format is slow on the Control Hub).
+ *    - Old logs are deleted so the Control Hub never fills up (KEEP_FILES).
+ * ============================================================================
+ */
+public class PowerLogger {
+
+    // ---- settings ----
+    public static boolean ENABLED = true;                      // master switch for the CSV file
+    public static String FLOODGATE_NAME = &quot;floodgate_current&quot;; // Analog Input name in the Driver Hub configuration
+    public static double FLOODGATE_OFFSET_V = 0.0;             // volts at 0 A        (calibrate)
+    public static double FLOODGATE_AMPS_PER_V = 24.24;         // 80 A / 3.3 V nominal (calibrate)
+    public static long SLOW_READ_MS = 66;                      // one slow reading per tick -&gt; each about 5 times a second
+    public static long FLUSH_MS = 500;                         // save to the file twice a second
+    public static long MAX_FILE_BYTES = 20L * 1024 * 1024;     // stop writing a file past 20 MB
+    public static int KEEP_FILES = 30;                         // delete older logs beyond this many
+    public static final String LOG_DIR = &quot;/sdcard/FIRST/power_logs&quot;;
+    public static final String SIM_LOG_DIR = &quot;/files/power_logs&quot;;   // the simulator&#x27;s disk (no /sdcard there)
+    public static final String VERSION = &quot;PowerLogger core&quot;;
+
+    // ---- values other classes hand us (no hub reads) ----
+    private static final double[] driveCmd = new double[4];   // FL FR BL BR, as Drivebase last set them
+    private static double driveScale = Double.NaN;            // from the low-battery guard (Fighting Brownouts lesson)
+    private static boolean driveLimited = false;
+    private static String phase = &quot;&quot;;
+
+    /** Drivebase reports the four powers it just gave the motors. */
+    public static void setDrive(double fl, double fr, double bl, double br) {
+        driveCmd[0] = fl; driveCmd[1] = fr; driveCmd[2] = bl; driveCmd[3] = br;
+    }
+
+    /** The low-battery guard reports its drive power multiplier and whether it is limiting. */
+    public static void setDriveScale(double scale, boolean limited) {
+        driveScale = scale;
+        driveLimited = limited;
+    }
+
+    /** Label what the robot is doing (e.g. &quot;auto&quot;, &quot;shoot&quot;); written to the phase column. */
+    public static void mark(String label) {
+        phase = label == null ? &quot;&quot; : label.replace(&#x27;,&#x27;, &#x27;;&#x27;);
+    }
+
+    private static PowerLogger last;                           // the previous run&#x27;s logger, closed on the next run
+
+    private final List&lt;LynxModule&gt; hubs = new ArrayList&lt;&gt;();
+    private final double[] hubAmps;
+    private final AnalogInput floodgate;
+    private final VoltageSensor battery;
+    private double floodgateV = Double.NaN, floodgateA = Double.NaN, batteryV = Double.NaN;
+
+    private LinearOpMode opMode;
+    private String opModeName = &quot;unknown&quot;;
+    private BufferedWriter out;
+    private boolean opened;
+    private String fileName = &quot;&quot;, status;
+    private long bytes, rows;
+    private int slowIndex;
+    private long startNs, lastNs, lastSlowMs, lastFlushMs, opStartNs;
+    private final StringBuilder row = new StringBuilder(256);
+
+    public PowerLogger(HardwareMap hardwareMap) {
+        if (last != null) last.close();
+        last = this;
+        Arrays.fill(driveCmd, 0.0);
+        driveScale = Double.NaN;
+        driveLimited = false;
+        phase = &quot;init&quot;;
+
+        // Control Hub first, then the Expansion Hub, so the columns are always in the same order.
+        for (LynxModule h : hardwareMap.getAll(LynxModule.class)) if (h.isParent()) hubs.add(h);
+        for (LynxModule h : hardwareMap.getAll(LynxModule.class)) if (!h.isParent()) hubs.add(h);
+        hubAmps = new double[hubs.size()];
+        Arrays.fill(hubAmps, Double.NaN);
+
+        AnalogInput fg = null;
+        try { fg = hardwareMap.get(AnalogInput.class, FLOODGATE_NAME); } catch (Exception e) { /* no Floodgate configured */ }
+        floodgate = fg;
+
+        List&lt;VoltageSensor&gt; vs = hardwareMap.getAll(VoltageSensor.class);
+        battery = vs.isEmpty() ? null : vs.get(0);
+
+        startNs = lastNs = System.nanoTime();
+        if (hubs.isEmpty()) status = &quot;off (no REV hubs found)&quot;;
+        else if (!ENABLED)  status = &quot;off (PowerLogger.ENABLED = false)&quot;;
+        else                status = &quot;starting&quot;;
+    }
+
+    /** Call right after new Robot(hardwareMap): gives the log the OpMode&#x27;s name, gamepad 1 and the START time. */
+    public void attach(LinearOpMode op) {
+        opMode = op;
+        if (op != null) opModeName = op.getClass().getSimpleName();
+    }
+
+    /** Call once per loop (Robot.update() does this). */
+    public void update() {
+        if (hubs.isEmpty()) return;
+        try {
+            if (ENABLED &amp;&amp; !opened) openFile();
+            long now = System.nanoTime();
+            double dtMs = (now - lastNs) / 1e6;
+            lastNs = now;
+            long nowMs = now / 1_000_000L;
+            if (opStartNs == 0 &amp;&amp; opMode != null &amp;&amp; opMode.isStarted()) {
+                opStartNs = now;
+                if (phase.equals(&quot;init&quot;)) phase = &quot;run&quot;;
+            }
+
+            if (floodgate != null) {
+                floodgateV = floodgate.getVoltage();
+                floodgateA = (floodgateV - FLOODGATE_OFFSET_V) * FLOODGATE_AMPS_PER_V;
+            }
+
+            // one slow reading per tick, taking turns: Control Hub, Expansion Hub, ..., battery
+            String slow = &quot;&quot;;
+            if (nowMs - lastSlowMs &gt;= SLOW_READ_MS) {
+                lastSlowMs = nowMs;
+                int channels = hubs.size() + (battery != null ? 1 : 0);
+                int c = slowIndex++ % channels;
+                if (c &lt; hubs.size()) { hubAmps[c] = hubs.get(c).getCurrent(CurrentUnit.AMPS); slow = hubColumn(c); }
+                else                 { batteryV = battery.getVoltage(); slow = &quot;battery&quot;; }
+            }
+
+            if (out == null) return;
+            StringBuilder r = row;
+            r.setLength(0);
+            num(r, (now - startNs) / 1e9, 3).append(&#x27;,&#x27;);
+            if (opStartNs != 0) num(r, (now - opStartNs) / 1e9, 3);
+            num(r.append(&#x27;,&#x27;), dtMs, 1);
+            num(r.append(&#x27;,&#x27;), floodgateV, 3);
+            num(r.append(&#x27;,&#x27;), floodgateA, 2);
+            for (double a : hubAmps) num(r.append(&#x27;,&#x27;), a, 2);
+            num(r.append(&#x27;,&#x27;), hubSum(), 2);
+            num(r.append(&#x27;,&#x27;), batteryV, 2).append(&#x27;,&#x27;).append(slow);
+
+            Gamepad g = opMode != null ? opMode.gamepad1 : null;
+            if (g != null) {
+                num(r.append(&#x27;,&#x27;), g.left_stick_x, 2);  num(r.append(&#x27;,&#x27;), g.left_stick_y, 2);
+                num(r.append(&#x27;,&#x27;), g.right_stick_x, 2); num(r.append(&#x27;,&#x27;), g.right_stick_y, 2);
+                num(r.append(&#x27;,&#x27;), g.left_trigger, 2);  num(r.append(&#x27;,&#x27;), g.right_trigger, 2);
+                r.append(&#x27;,&#x27;).append(buttons(g));
+            } else {
+                r.append(&quot;,,,,,,,&quot;);
+            }
+            for (double p : driveCmd) num(r.append(&#x27;,&#x27;), p, 2);
+            num(r.append(&#x27;,&#x27;), driveScale, 2);
+            r.append(&#x27;,&#x27;);
+            if (!Double.isNaN(driveScale)) r.append(driveLimited ? 1 : 0);
+            r.append(&#x27;,&#x27;).append(phase).append(&#x27;\n&#x27;);
+
+            write(r);
+            rows++;
+            if (nowMs - lastFlushMs &gt;= FLUSH_MS) { lastFlushMs = nowMs; out.flush(); }
+            if (bytes &gt; MAX_FILE_BYTES) { close(); status = &quot;stopped (file reached its size limit)&quot;; }
+        } catch (Exception e) {
+            close();
+            status = &quot;off (error: &quot; + e.getMessage() + &quot;)&quot;;
+        }
+    }
+
+    /** A few telemetry lines. Safe to call every loop. */
+    public void addTelemetry(Telemetry telemetry) {
+        if (hubs.isEmpty()) return;
+        telemetry.addData(&quot;Floodgate&quot;, floodgate == null ? &quot;not configured (&quot; + FLOODGATE_NAME + &quot;)&quot;
+                : String.format(Locale.US, &quot;%.3f V = %.1f A&quot;, floodgateV, floodgateA));
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i &lt; hubs.size(); i++) s.append(hubColumn(i)).append(String.format(Locale.US, &quot; %.2f A  &quot;, hubAmps[i]));
+        telemetry.addData(&quot;Hub current&quot;, s.toString() + String.format(Locale.US, &quot;(sum %.2f A)&quot;, hubSum()));
+        telemetry.addData(&quot;Battery&quot;, &quot;%.2f V&quot;, batteryV);
+        telemetry.addData(&quot;Power log&quot;, out == null ? status : status + String.format(Locale.US, &quot;  (%d rows, %d KB)&quot;, rows, bytes / 1024));
+    }
+
+    /** Saves and closes the file. A new PowerLogger also closes the previous one. */
+    public void close() {
+        if (out == null) return;
+        try { out.flush(); out.close(); } catch (Exception ignored) { }
+        out = null;
+        status = &quot;closed &quot; + fileName;
+    }
+
+    public double getFloodgateAmps() { return floodgateA; }
+    public double getBatteryVolts()  { return batteryV; }
+
+    private void openFile() {
+        opened = true;
+        try {
+            File dir = new File(LOG_DIR);
+            dir.mkdirs();
+            if (!dir.isDirectory()) { dir = new File(SIM_LOG_DIR); dir.mkdirs(); }   // simulator
+            pruneOldFiles(dir);
+            Date now = new Date();
+            fileName = &quot;power_&quot; + new SimpleDateFormat(&quot;yyyyMMdd_HHmmss&quot;, Locale.US).format(now) + &quot;.csv&quot;;
+            out = new BufferedWriter(new FileWriter(new File(dir, fileName)), 1 &lt;&lt; 16);
+            write(&quot;# &quot; + VERSION + &quot; opmode=&quot; + opModeName
+                    + &quot; start=&quot; + new SimpleDateFormat(&quot;yyyy-MM-dd&#x27;T&#x27;HH:mm:ss&quot;, Locale.US).format(now)
+                    + &quot; epoch_ms=&quot; + now.getTime()
+                    + &quot; floodgate=&quot; + (floodgate != null) + &quot; amps_per_v=&quot; + FLOODGATE_AMPS_PER_V + &quot; offset_v=&quot; + FLOODGATE_OFFSET_V + &quot;\n&quot;);
+            StringBuilder h = new StringBuilder(&quot;t_s,op_t,dt_ms,floodgate_v,floodgate_a&quot;);
+            for (int i = 0; i &lt; hubs.size(); i++) h.append(&#x27;,&#x27;).append(hubColumn(i)).append(&quot;_a&quot;);
+            h.append(&quot;,hub_sum_a,battery_v,slow_read,g1_lx,g1_ly,g1_rx,g1_ry,g1_lt,g1_rt,g1_btn&quot;)
+             .append(&quot;,cmd_fl,cmd_fr,cmd_bl,cmd_br,drive_scale,drive_limited,phase\n&quot;);
+            write(h);
+            status = &quot;logging &quot; + fileName;
+        } catch (Exception e) {
+            out = null;
+            status = &quot;off (could not open the file: &quot; + e.getMessage() + &quot;)&quot;;
+        }
+    }
+
+    private String hubColumn(int i) {
+        return hubs.get(i).isParent() ? &quot;control_hub&quot; : &quot;expansion_hub&quot; + (i &gt; 1 ? String.valueOf(i) : &quot;&quot;);
+    }
+
+    private double hubSum() {
+        double s = 0;
+        for (double a : hubAmps) { if (Double.isNaN(a)) return Double.NaN; s += a; }
+        return s;
+    }
+
+    // Buttons packed into one hex number: bit 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 up, 7 down, 8 left,
+    // 9 right, 10 back, 11 start, 12 left-stick button, 13 right-stick button.
+    private static String buttons(Gamepad g) {
+        int b = (g.a ? 1 : 0) | (g.b ? 2 : 0) | (g.x ? 4 : 0) | (g.y ? 8 : 0)
+              | (g.left_bumper ? 16 : 0) | (g.right_bumper ? 32 : 0)
+              | (g.dpad_up ? 64 : 0) | (g.dpad_down ? 128 : 0) | (g.dpad_left ? 256 : 0) | (g.dpad_right ? 512 : 0)
+              | (g.back ? 1024 : 0) | (g.start ? 2048 : 0)
+              | (g.left_stick_button ? 4096 : 0) | (g.right_stick_button ? 8192 : 0);
+        return Integer.toHexString(b);
+    }
+
+    private void write(CharSequence s) throws java.io.IOException {
+        out.append(s);
+        bytes += s.length();
+    }
+
+    // Fast number formatting (String.format is slow on Android). NaN -&gt; an empty cell.
+    private static StringBuilder num(StringBuilder sb, double v, int decimals) {
+        if (Double.isNaN(v) || Double.isInfinite(v)) return sb;
+        long scale = decimals == 0 ? 1 : decimals == 1 ? 10 : decimals == 2 ? 100 : 1000;
+        long x = Math.round(Math.abs(v) * scale);
+        if (v &lt; 0 &amp;&amp; x != 0) sb.append(&#x27;-&#x27;);
+        sb.append(x / scale);
+        if (decimals &gt; 0) {
+            sb.append(&#x27;.&#x27;);
+            long frac = x % scale;
+            for (long d = scale / 10; d &gt; 0; d /= 10) sb.append((char) (&#x27;0&#x27; + (frac / d) % 10));
+        }
+        return sb;
+    }
+
+    private static void pruneOldFiles(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null || files.length &lt; KEEP_FILES) return;
+        Arrays.sort(files, new Comparator&lt;File&gt;() {
+            @Override public int compare(File a, File b) { return Long.compare(b.lastModified(), a.lastModified()); }
+        });
+        for (int i = KEEP_FILES - 1; i &lt; files.length; i++) {
+            if (files[i].getName().startsWith(&quot;power_&quot;) &amp;&amp; files[i].getName().endsWith(&quot;.csv&quot;)) files[i].delete();
+        }
+    }
+}</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 2. <code>Robot.java</code>: import, field, bulk caching, build the logger, call it every loop</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>import com.qualcomm.hardware.lynx.LynxModule;           // with the other imports
+
+    // with the other fields:
+    // Power logger: battery current + voltage, gamepad and drive powers, saved to a CSV file.
+    public final PowerLogger power;
+
+    public Robot(HardwareMap hardwareMap) {
+        // BULK CACHING: each hub answers ALL its encoder and sensor reads in ONE trip instead of one
+        // trip (2-3 ms) per read. AUTO = the SDK refreshes the answer when you read something twice.
+        for (LynxModule hub : hardwareMap.getAll(LynxModule.class)) {
+            hub.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
+        }
+
+        drive = new Drivebase(hardwareMap);
+        // ... every other subsystem, unchanged ...
+
+        // Built LAST, after every subsystem has found its hardware.
+        power = new PowerLogger(hardwareMap);
+    }
+
+    public void update() {
+        for (Subsystem subsystem : subsystems) {
+            subsystem.update();
+        }
+        power.update();   // one line of the log per loop
+    }</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 3. <code>Drivebase.java</code>: report the drive powers</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>        // in driveFieldCentric(), right after the four setPower(...) calls:
+        PowerLogger.setDrive(fl / max * DRIVE_SPEED_SCALE, fr / max * DRIVE_SPEED_SCALE,
+                             bl / max * DRIVE_SPEED_SCALE, br / max * DRIVE_SPEED_SCALE);
+
+        // in stop(), after the four setPower(0.0) calls:
+        PowerLogger.setDrive(0, 0, 0, 0);</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 4. Your TeleOp (<code>MecanumDrive.java</code>)</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>        Robot robot = new Robot(hardwareMap);
+        robot.power.attach(this);   // gives the log this OpMode&#x27;s name, gamepad 1 and the START time
+
+            // ... in the loop, just before telemetry.update():
+            robot.power.addTelemetry(telemetry);   // Floodgate, hub currents, battery, log file</code></pre>
+</div>
+<p><strong>Then:</strong> drive hard in the simulator, press STOP, and open <strong>PIT &rarr; GET LOGS &rarr; Simulator</strong>. On the real robot, STOP the OpMode, plug in USB, and use <strong>GET LOGS &rarr; Robot (USB)</strong>.</p>

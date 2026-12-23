@@ -1,0 +1,188 @@
+{
+  "title": "Power Logger Quiz",
+  "draw": 12,
+  "pass": 0.83,
+  "intro": "12 questions drawn from a pool of 30. You need 10 out of 12 to unlock the PowerLogger code.",
+  "questions": [
+    {
+      "q": "What is the PowerLogger most like?",
+      "correct": "An airplane's flight recorder",
+      "wrong": ["A speed limiter for the motors", "A backup battery for the hubs", "A second Driver Station"],
+      "explain": "It writes a line every loop so you can replay what happened after the match."
+    },
+    {
+      "q": "How often does the PowerLogger write a line to its file?",
+      "correct": "Once every loop",
+      "wrong": ["Once per match", "Once per second", "Only when a brownout happens"],
+      "explain": "Every loop: time, loop time, Floodgate current, gamepad and drive powers."
+    },
+    {
+      "q": "What does the goBILDA Floodgate tell the code?",
+      "correct": "The robot's total battery current",
+      "wrong": ["The battery's internal resistance", "Each motor's speed", "The robot's position on the field"],
+      "explain": "It puts out 0-3.3 V on an analog port: about 24 amps per volt of total current."
+    },
+    {
+      "q": "Where should the Floodgate's current signal be plugged in?",
+      "correct": "Analog port 0 on the Expansion Hub",
+      "wrong": ["A motor port on the Control Hub", "The USB port on the Control Hub", "A servo port on the Expansion Hub"],
+      "explain": "Analog port 0 on the Expansion Hub, configured as an Analog Input."
+    },
+    {
+      "q": "What exact name must the Floodgate have in the Driver Hub configuration?",
+      "correct": "floodgate_current",
+      "wrong": ["Floodgate", "battery_current", "analog0"],
+      "explain": "PowerLogger looks it up with hardwareMap.get(AnalogInput.class, \"floodgate_current\")."
+    },
+    {
+      "q": "About how many amps does each volt of the Floodgate's signal stand for?",
+      "correct": "About 24 A",
+      "wrong": ["About 1 A", "About 3.3 A", "About 80 A"],
+      "explain": "80 A full scale divided by 3.3 V is about 24.24 A per volt."
+    },
+    {
+      "q": "What happens if the robot has NO Floodgate configured?",
+      "correct": "The logger runs and leaves those columns empty",
+      "wrong": ["The OpMode crashes at INIT", "The logger refuses to start at all", "The robot browns out"],
+      "explain": "A logger must never crash the robot. A missing device just means empty columns."
+    },
+    {
+      "q": "Without bulk caching, about how long does EACH sensor or encoder read take?",
+      "correct": "About 2-3 milliseconds",
+      "wrong": ["About 2-3 microseconds", "About 2-3 seconds", "No time at all"],
+      "explain": "Each read is a separate round trip to the hub's chip."
+    },
+    {
+      "q": "What does bulk caching do?",
+      "correct": "Gets all of a hub's sensor values in one trip",
+      "wrong": ["Saves the log file to the USB stick", "Stores extra charge in the battery", "Caches the code so it compiles faster"],
+      "explain": "One trip brings back every encoder and sensor value on that hub, like shopping with a list."
+    },
+    {
+      "q": "In AUTO bulk caching mode, when does the SDK fetch fresh values?",
+      "correct": "When you read something a second time",
+      "wrong": ["Only once, during INIT", "Every 10 seconds", "Only when you press START"],
+      "explain": "AUTO refreshes the cached answer automatically when a value is read again."
+    },
+    {
+      "q": "Where does the bulk-caching loop go?",
+      "correct": "At the top of the Robot constructor",
+      "wrong": ["Inside Drivebase.stop()", "At the end of the TeleOp loop", "In the PowerLogger's close()"],
+      "explain": "Set it once, before the subsystems start reading their hardware."
+    },
+    {
+      "q": "Why are hub currents and battery voltage read only a few times a second?",
+      "correct": "They aren't in the bulk read, so each costs a trip",
+      "wrong": ["The Driver Station only shows them once a second", "They never change during a match", "Reading them drains the battery"],
+      "explain": "They take turns, one per tick, so the loop doesn't slow down."
+    },
+    {
+      "q": "Why is the PowerLogger built LAST in the Robot constructor?",
+      "correct": "So every subsystem has found its hardware first",
+      "wrong": ["So it runs before the drive motors", "Because Java requires new objects at the end", "So it can delete old subsystems"],
+      "explain": "It's built after all the subsystems, at the end of the constructor."
+    },
+    {
+      "q": "Where is power.update() called?",
+      "correct": "In Robot.update(), after the subsystems loop",
+      "wrong": ["Only once, in the Robot constructor", "In Drivebase.driveFieldCentric()", "In PowerLogger's constructor"],
+      "explain": "Robot.update() runs once per loop, so the logger writes one line per loop."
+    },
+    {
+      "q": "What does PowerLogger.setDrive(...) do?",
+      "correct": "Hands the logger the four drive powers",
+      "wrong": ["Sets the drive motors' power", "Turns the logger on for driving only", "Calibrates the Floodgate"],
+      "explain": "Drivebase reports what it sent; the logger records it in the cmd_ columns."
+    },
+    {
+      "q": "Why can Drivebase call PowerLogger.setDrive without having a PowerLogger object?",
+      "correct": "Because setDrive is static",
+      "wrong": ["Because Drivebase extends PowerLogger", "Because Java creates one automatically", "Because the method is private"],
+      "explain": "A static method belongs to the class. Drivebase drops the numbers where the logger picks them up."
+    },
+    {
+      "q": "What does robot.power.attach(this) give the logger?",
+      "correct": "The OpMode's name, gamepad 1 and the START time",
+      "wrong": ["The battery's internal resistance", "The robot's starting position", "Permission to write files"],
+      "explain": "It lets the logger record the gamepad and time each line from START."
+    },
+    {
+      "q": "Can an autonomous OpMode skip robot.power.attach(this)?",
+      "correct": "Yes, the log just has no gamepad columns",
+      "wrong": ["No, the robot will not INIT", "No, the logger only works in autos", "Yes, but then nothing is logged"],
+      "explain": "The logger still records power; only the gamepad columns stay empty."
+    },
+    {
+      "q": "What is the MOST important design rule for a logger?",
+      "correct": "It must never crash the robot",
+      "wrong": ["It must log every value as text", "It must write to the file every loop", "It must run only in TeleOp"],
+      "explain": "Any problem turns logging off and shows why on telemetry, and the robot keeps driving."
+    },
+    {
+      "q": "Why does the logger save the file only twice a second?",
+      "correct": "Writing to storage every loop would slow it",
+      "wrong": ["The battery can only power the disk twice a second", "Files can only be opened twice a second", "The Driver Station asks for it"],
+      "explain": "Lines collect in a memory buffer and are saved every 0.5 s. A brownout loses at most about half a second."
+    },
+    {
+      "q": "Why does the logger use its own number formatter instead of String.format?",
+      "correct": "String.format is slow on the Control Hub",
+      "wrong": ["String.format can't print decimals", "String.format only works in the simulator", "CSV files can't hold formatted numbers"],
+      "explain": "It formats about 30 numbers per loop, so speed matters."
+    },
+    {
+      "q": "How does the logger keep the Control Hub from filling up?",
+      "correct": "It keeps the newest 30 files and deletes older ones",
+      "wrong": ["It overwrites the same file every match", "It compresses every file to 1 KB", "It sends files to the internet"],
+      "explain": "KEEP_FILES = 30. Older power logs are deleted automatically."
+    },
+    {
+      "q": "About how big is the log of one full 2:30 match?",
+      "correct": "About 1 MB",
+      "wrong": ["About 1 KB", "About 1 GB", "About 100 MB"],
+      "explain": "About 120 characters per line, many lines per second, so about a megabyte."
+    },
+    {
+      "q": "Where do the log files go on the real robot?",
+      "correct": "/sdcard/FIRST/power_logs on the Control Hub",
+      "wrong": ["On the Driver Station tablet", "Straight to GitHub", "On the Expansion Hub's chip"],
+      "explain": "On the Control Hub's storage. In the simulator they go to the sim's own disk."
+    },
+    {
+      "q": "How do you get a log off the real robot?",
+      "correct": "STOP the OpMode, plug in USB, GET LOGS > Robot (USB)",
+      "wrong": ["Take a screenshot of telemetry", "Email it from the Driver Station", "Unplug the battery and read the hub"],
+      "explain": "Stopping saves the file; GET LOGS pulls it over the same USB cable as Deploy."
+    },
+    {
+      "q": "How do you open a run you drove in the simulator?",
+      "correct": "PIT > GET LOGS > Simulator",
+      "wrong": ["PIT > DEPLOY > Real Robot", "Settings > robot tuning", "Reset code"],
+      "explain": "The simulator's Simulator source lists the logs PowerLogger wrote there."
+    },
+    {
+      "q": "In GET LOGS, how do you compare two runs?",
+      "correct": "Click one run, then Shift-click the other",
+      "wrong": ["Double-click both runs", "Export both and open Notepad", "Delete one and reload"],
+      "explain": "Shift-click overlays the second run's current and voltage on the first."
+    },
+    {
+      "q": "Why do the hub columns lag a little behind the Floodgate?",
+      "correct": "Hubs update their readings a few times a second",
+      "wrong": ["The Floodgate predicts the future", "The hubs measure a different battery", "The log is written backward"],
+      "explain": "Hub current readings are slow and read in turns, so they trail fast spikes."
+    },
+    {
+      "q": "What does 'Calibrate Floodgate' in GET LOGS do?",
+      "correct": "Fits the Floodgate to the hub readings",
+      "wrong": ["Charges the Floodgate's battery", "Resets the hubs' firmware", "Deletes runs with bad data"],
+      "explain": "It suggests FLOODGATE_AMPS_PER_V and FLOODGATE_OFFSET_V from your own log."
+    },
+    {
+      "q": "Why put addTelemetry() just before telemetry.update()?",
+      "correct": "So its lines show in that loop's screen",
+      "wrong": ["So it runs before the motors move", "Because update() deletes the log", "So the log file closes each loop"],
+      "explain": "Lines added before telemetry.update() are sent to the Driver Station in that update."
+    }
+  ]
+}

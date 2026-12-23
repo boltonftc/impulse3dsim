@@ -1,0 +1,216 @@
+<p>This is your complete <code>Drivebase.java</code> with the slew limit and the low-battery guard, plus one block for your TeleOp. It needs the <code>PowerLogger</code> from <em>Measuring Power</em> (for <code>PowerLogger.setDrive</code> and <code>setDriveScale</code>).</p>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 1. Replace <code>Drivebase.java</code></span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>package org.firstinspires.ftc.teamcode;
+
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.Gamepad;
+import com.qualcomm.robotcore.hardware.HardwareMap;
+import com.qualcomm.robotcore.hardware.VoltageSensor;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+/*
+ * ============================================================================
+ *  Drivebase  --  owned by Student A
+ * ============================================================================
+ *
+ *  This subsystem owns the four mecanum drive motors and turns joystick input
+ *  into motor power. A mecanum drivetrain can move in any direction AND spin
+ *  at the same time.
+ *
+ *  Driving is a CONTINUOUS command: the OpMode calls driveFieldCentric() every
+ *  loop with the latest sticks, and this subsystem applies power immediately.
+ *  That is why its update() has nothing left to do.
+ * ============================================================================
+ */
+public class Drivebase implements Subsystem {
+
+    // Overall speed limit. 1.0 = full speed; lower it (e.g. 0.6) for easier control.
+    private static final double DRIVE_SPEED_SCALE = 1.0;
+
+    // ---- Brownout protection ----
+    // SLEW LIMIT: a wheel&#x27;s power may change by at most this much per second. 7.5 means 0 -&gt; full takes
+    // 0.13 s and full forward -&gt; full reverse takes 0.27 s. The robot can&#x27;t speed up or reverse faster
+    // than its wheels grip anyway, so the driver barely feels it, but the 20-30 A spikes from slamming
+    // the stick (or the turn triggers) straight from forward to reverse go away.
+    public static double MAX_POWER_CHANGE_PER_SEC = 7.5;
+    // LOW-BATTERY GUARD: if the battery stays below LOW_VOLTS for LOW_SECONDS, drive at LIMITED_SCALE
+    // power until it has been back above OK_VOLTS for OK_SECONDS. The gap between 9 V and 10 V keeps it
+    // from flickering on and off. Below about 7 V the REV hubs reset (a brownout).
+    public static double LOW_VOLTS = 9.0;
+    public static double LOW_SECONDS = 0.25;
+    public static double OK_VOLTS = 10.0;
+    public static double OK_SECONDS = 1.0;
+    public static double LIMITED_SCALE = 0.70;
+
+    // The four drive motors. Names MUST match the Driver Hub configuration.
+    private final DcMotor frontLeft;
+    private final DcMotor frontRight;
+    private final DcMotor backLeft;
+    private final DcMotor backRight;
+
+    private final VoltageSensor battery;                 // null if this robot reports no battery voltage
+    private final ElapsedTime clock = new ElapsedTime();
+    private final double[] lastPower = new double[4];   // FL FR BL BR, what each wheel got last loop
+    private double lastLoopTime = 0, lastVoltsTime = -1, volts = Double.NaN, lowestVolts = Double.NaN;
+    private double lowSince = -1, okSince = -1;
+    private boolean limited = false;
+    private int limitCount = 0;
+
+    public Drivebase(HardwareMap hardwareMap) {
+        // ===============================================
+        // RobotConfig : Device Names
+        // Do not remove this comment
+        // A later lesson moves these device-name strings (and the motor
+        // directions below) into one shared RobotConfig class
+        // ===============================================
+        frontLeft  = hardwareMap.get(DcMotor.class, &quot;front_left_motor&quot;);
+        frontRight = hardwareMap.get(DcMotor.class, &quot;front_right_motor&quot;);
+        backLeft   = hardwareMap.get(DcMotor.class, &quot;back_left_motor&quot;);
+        backRight  = hardwareMap.get(DcMotor.class, &quot;back_right_motor&quot;);
+
+        // The left side is mounted as a mirror image of the right, so reverse it.
+        frontLeft.setDirection(DcMotor.Direction.REVERSE);
+        backLeft.setDirection(DcMotor.Direction.REVERSE);
+
+        // Every REV hub measures the battery; any one of them will do.
+        java.util.List&lt;VoltageSensor&gt; sensors = hardwareMap.getAll(VoltageSensor.class);
+        battery = sensors.isEmpty() ? null : sensors.get(0);
+    }
+
+    /*
+     * driveFieldCentric()  --  the main TeleOp drive method. Called every loop with the current
+     * gamepad and the robot&#x27;s heading (radians, from Localization). It reads the sticks, mixes
+     * them into four wheel powers, and applies them immediately.
+     *
+     * Drivebase : Loop
+     */
+    public void driveFieldCentric(Gamepad gamepad, double headingRadians) {
+        // Read the driver&#x27;s intent. Pushing the left stick UP gives a NEGATIVE y, so flip it
+        // so that &quot;stick up&quot; = &quot;drive forward&quot; = positive.
+        double drive  = -gamepad.left_stick_y;   // forward / backward
+        double strafe =  gamepad.left_stick_x;   // left / right (sideways)
+        double turn   =  gamepad.right_trigger - gamepad.left_trigger;   // spin
+
+        double forward = drive;
+        double right   = strafe;
+
+        // ===============================================
+        // Field-Centric : Rotate
+        // Do not remove this comment
+        // Field-centric lesson: the rotation goes here, between the two lines above and the mix below
+        // ===============================================
+        // FIELD-CENTRIC: rotate the driver&#x27;s request by the negative of the robot&#x27;s heading so
+        // &quot;away from the driver&quot; always means the same direction, no matter which way we face.
+        double cos = Math.cos(-headingRadians);
+        double sin = Math.sin(-headingRadians);
+        right   = strafe * cos - drive * sin;
+        forward = strafe * sin + drive * cos;
+
+        // MECANUM MIX: each wheel is forward +/- strafe +/- turn, then normalized so no power
+        // exceeds 1.0 (dividing them all by the largest keeps the ratios -- and the direction).
+        double fl = forward + right + turn;
+        double fr = forward - right - turn;
+        double bl = forward - right + turn;
+        double br = forward + right - turn;
+        double max = Math.max(1.0, Math.max(Math.max(Math.abs(fl), Math.abs(fr)),
+                                            Math.max(Math.abs(bl), Math.abs(br))));
+        double scale = DRIVE_SPEED_SCALE * batteryGuardScale() / max;
+        setWheelPowers(fl * scale, fr * scale, bl * scale, br * scale);
+    }
+
+    // Slew limit: move each wheel&#x27;s power toward its target by at most MAX_POWER_CHANGE_PER_SEC x (time since last loop).
+    private void setWheelPowers(double fl, double fr, double bl, double br) {
+        double now = clock.seconds();
+        double dt = Math.min(0.1, now - lastLoopTime);   // a long pause (INIT, a stall) is not a free jump
+        lastLoopTime = now;
+        double step = MAX_POWER_CHANGE_PER_SEC * dt;
+        double[] target = { fl, fr, bl, br };
+        for (int i = 0; i &lt; 4; i++) {
+            double change = Math.max(-step, Math.min(step, target[i] - lastPower[i]));
+            lastPower[i] += change;
+        }
+        frontLeft.setPower(lastPower[0]);
+        frontRight.setPower(lastPower[1]);
+        backLeft.setPower(lastPower[2]);
+        backRight.setPower(lastPower[3]);
+        PowerLogger.setDrive(lastPower[0], lastPower[1], lastPower[2], lastPower[3]);
+    }
+
+    // Low-battery guard: read the battery 10 times a second (each read is a trip to the hub) and decide
+    // whether the drive should be limited. Returns the power multiplier: 1.0 normally, LIMITED_SCALE when low.
+    private double batteryGuardScale() {
+        double now = clock.seconds();
+        if (battery != null &amp;&amp; now - lastVoltsTime &gt;= 0.1) {
+            lastVoltsTime = now;
+            volts = battery.getVoltage();
+            if (Double.isNaN(lowestVolts) || volts &lt; lowestVolts) lowestVolts = volts;
+            if (!limited) {
+                if (volts &lt; LOW_VOLTS) {
+                    if (lowSince &lt; 0) lowSince = now;
+                    if (now - lowSince &gt;= LOW_SECONDS) { limited = true; limitCount++; okSince = -1; }
+                } else {
+                    lowSince = -1;
+                }
+            } else {
+                if (volts &gt; OK_VOLTS) {
+                    if (okSince &lt; 0) okSince = now;
+                    if (now - okSince &gt;= OK_SECONDS) { limited = false; lowSince = -1; }
+                } else {
+                    okSince = -1;
+                }
+            }
+        }
+        double scale = limited ? LIMITED_SCALE : 1.0;
+        PowerLogger.setDriveScale(scale, limited);
+        return scale;
+    }
+
+    /** True while the low-battery guard is limiting the drive. */
+    public boolean isDriveLimited() { return limited; }
+    /** How many times the guard has kicked in since this Drivebase was built (this match). */
+    public int getLimitCount() { return limitCount; }
+
+    /** One line for the TOP of telemetry: loud while limited, a quiet count afterwards, nothing if it never happened. */
+    public String batteryGuardMessage() {
+        if (limited) {
+            return String.format(&quot;!! LOW BATTERY %.1fV - DRIVE LIMITED TO %d%% !!&quot;, volts, Math.round(LIMITED_SCALE * 100));
+        }
+        if (limitCount &gt; 0) {
+            return String.format(&quot;Battery dips this match: %d (lowest %.1fV)&quot;, limitCount, lowestVolts);
+        }
+        return null;
+    }
+
+
+    /** Stop all four drive motors. */
+    public void stop() {
+        frontLeft.setPower(0.0);
+        frontRight.setPower(0.0);
+        backLeft.setPower(0.0);
+        backRight.setPower(0.0);
+        java.util.Arrays.fill(lastPower, 0.0);
+        PowerLogger.setDrive(0, 0, 0, 0);
+    }
+
+    /*
+     * update()
+     * Driving is commanded every loop by driveFieldCentric(), so there is no leftover slice of
+     * work here. We still provide the method because the Subsystem contract requires it.
+     */
+    @Override
+    public void update() {
+        // Nothing to advance -- drive is applied immediately when commanded.
+    }
+}</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 2. Your TeleOp: the guard message at the very TOP of the loop</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>        while (opModeIsActive()) {
+            // Low-battery guard FIRST, so it sits at the top of the Driver Station screen.
+            String guard = robot.drive.batteryGuardMessage();
+            if (guard != null) telemetry.addLine(guard);
+
+            // ... the rest of your loop, unchanged ...</code></pre>
+</div>
+<p><strong>Test it:</strong> in the simulator set <strong>Settings &rarr; robot tuning &rarr; battery health</strong> to 300&nbsp;m&Omega;, drive hard (reversals, trigger flips, a long wall push), STOP, and compare the run with one from before in <strong>GET LOGS &rarr; Simulator</strong> (Shift-click to compare). Look for the <em>LIMITED</em> lane and the <em>Low-battery guard</em> events.</p>

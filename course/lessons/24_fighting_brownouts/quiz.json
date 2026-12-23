@@ -1,0 +1,188 @@
+{
+  "title": "Fighting Brownouts Quiz",
+  "draw": 12,
+  "pass": 0.83,
+  "intro": "12 questions drawn from a pool of 30. You need 10 out of 12 to unlock the Drivebase code.",
+  "questions": [
+    {
+      "q": "What is the cheapest brownout protection of all?",
+      "correct": "Using healthy, low-IR batteries",
+      "wrong": ["Lowering the drive speed to 50%", "Adding a second Expansion Hub", "Turning off the flywheel"],
+      "explain": "A healthy battery sags less for every amp, and it needs no code."
+    },
+    {
+      "q": "What does slew limiting do?",
+      "correct": "Limits how fast motor power can change",
+      "wrong": ["Limits the robot's top speed", "Turns motors off when the battery is low", "Reverses the motors automatically"],
+      "explain": "Each wheel's power can change by at most a set amount per second."
+    },
+    {
+      "q": "Which everyday object is slew limiting most like?",
+      "correct": "A light dimmer",
+      "wrong": ["A light switch", "A fuse", "A thermostat"],
+      "explain": "A dimmer changes the brightness smoothly; a switch jumps instantly."
+    },
+    {
+      "q": "Which driver move does slew limiting help with MOST?",
+      "correct": "Slamming from full forward to full reverse",
+      "wrong": ["Cruising at a steady speed", "Sitting still at full battery", "Holding a steady spin"],
+      "explain": "Reversals were our biggest current spikes (20-28 A). Slew limiting stretches them out."
+    },
+    {
+      "q": "With MAX_POWER_CHANGE_PER_SEC = 7.5, about how long does 0 to full power take?",
+      "correct": "About 0.13 s",
+      "wrong": ["About 7.5 s", "About 1.3 s", "About 0.013 s"],
+      "explain": "1.0 divided by 7.5 per second is about 0.13 s."
+    },
+    {
+      "q": "With MAX_POWER_CHANGE_PER_SEC = 7.5, about how long does full forward to full reverse take?",
+      "correct": "About 0.27 s",
+      "wrong": ["About 0.13 s", "About 2.7 s", "About 0.027 s"],
+      "explain": "Going from +1.0 to -1.0 is a change of 2.0, and 2.0 / 7.5 is about 0.27 s."
+    },
+    {
+      "q": "Why does slew limiting barely slow the robot down?",
+      "correct": "The wheels can't grip any faster anyway",
+      "wrong": ["The motors speed up to make up for it", "It only works in autonomous", "The battery gives extra power"],
+      "explain": "Our logs showed the wheels slipping in launches and skidding in reversals. The ramp fits inside that."
+    },
+    {
+      "q": "Why does the slew code use the real loop time (dt)?",
+      "correct": "So the ramp takes the same time at any loop speed",
+      "wrong": ["So the log file is smaller", "Because Java requires it", "So the battery lasts longer"],
+      "explain": "Step = rate x dt, so a fast loop takes small steps and a slow loop takes bigger ones."
+    },
+    {
+      "q": "Why does the slew code cap dt at 0.1 s?",
+      "correct": "So a long pause can't make power jump",
+      "wrong": ["So the robot can't drive over 0.1 m/s", "So the log saves every 0.1 s", "So the battery is read every loop"],
+      "explain": "After INIT or a stalled loop, dt could be huge and allow a sudden jump."
+    },
+    {
+      "q": "Which line clamps the change to at most 'step' in either direction?",
+      "correct": "change = Math.max(-step, Math.min(step, change));",
+      "wrong": ["change = Math.max(step, change);", "change = step * change;", "change = Math.abs(change) + step;"],
+      "explain": "Math.min caps it at +step, Math.max caps it at -step."
+    },
+    {
+      "q": "What does the low-battery guard watch?",
+      "correct": "The battery voltage",
+      "wrong": ["The motors' temperature", "The Floodgate's current", "The robot's speed"],
+      "explain": "Voltage is what actually browns out the hubs."
+    },
+    {
+      "q": "Why watch voltage instead of current for the guard?",
+      "correct": "Voltage already accounts for battery health",
+      "wrong": ["Current can't be measured on a robot", "Voltage never changes during a match", "Current readings are illegal in FTC"],
+      "explain": "The same current is fine on a good battery and dangerous on a tired one. Voltage tells you directly."
+    },
+    {
+      "q": "When does the guard start limiting the drive?",
+      "correct": "Below 9.0 V for 0.25 s",
+      "wrong": ["Below 12.0 V for 1 s", "Below 7.0 V for 5 s", "Any time a reversal happens"],
+      "explain": "9 V gives about 2 V of margin above the 7 V reset; the 0.25 s ignores a single noisy reading."
+    },
+    {
+      "q": "How much drive power does the robot get while the guard is limiting?",
+      "correct": "70%",
+      "wrong": ["0%, the robot stops", "100%, it only shows a warning", "10%"],
+      "explain": "LIMITED_SCALE = 0.70: less current, less sag, still drivable."
+    },
+    {
+      "q": "When does the guard give full power back?",
+      "correct": "Above 10.0 V for 1 s",
+      "wrong": ["Above 9.0 V for one loop", "At the end of the match", "When the driver presses A"],
+      "explain": "Only after the battery has clearly recovered."
+    },
+    {
+      "q": "Why are the turn-on (9 V) and turn-off (10 V) levels different?",
+      "correct": "So it doesn't flicker on and off",
+      "wrong": ["Because batteries charge while driving", "Because 10 V is the brownout level", "To make the code shorter"],
+      "explain": "Limiting raises the voltage; with one level it would toggle every loop."
+    },
+    {
+      "q": "What is the gap between the two guard levels called?",
+      "correct": "Hysteresis",
+      "wrong": ["Back-EMF", "Slew rate", "Bulk caching"],
+      "explain": "Hysteresis, like a thermostat that turns on at 68 degrees and off at 70."
+    },
+    {
+      "q": "Which household device uses hysteresis like the guard?",
+      "correct": "A thermostat",
+      "wrong": ["A light dimmer", "A doorbell", "A toaster's timer"],
+      "explain": "Heat on below one temperature, off above a higher one."
+    },
+    {
+      "q": "How often does the guard read the battery voltage?",
+      "correct": "About 10 times a second",
+      "wrong": ["Every loop, hundreds of times a second", "Once per match", "Only during INIT"],
+      "explain": "Each voltage read is a trip to the hub, so it reads 10 times a second, not every loop."
+    },
+    {
+      "q": "Why is the guard's message the FIRST telemetry line in the loop?",
+      "correct": "Telemetry shows lines in the order they're added",
+      "wrong": ["The first line is printed in red", "Only the first line is sent", "The Driver Station sorts lines alphabetically"],
+      "explain": "First added = top of the screen, where the drive coach can't miss it."
+    },
+    {
+      "q": "What does the telemetry show AFTER the guard has kicked in and released?",
+      "correct": "How many dips happened and the lowest voltage",
+      "wrong": ["Nothing, the message disappears", "The robot's top speed", "The battery's internal resistance"],
+      "explain": "'Battery dips this match: 2 (lowest 8.3V)' stays so the team sees it after the match."
+    },
+    {
+      "q": "Why should the guard never scale the drive back silently?",
+      "correct": "The drive team must know why the robot slowed",
+      "wrong": ["The rules require a sound", "Silent code doesn't compile", "Telemetry saves battery power"],
+      "explain": "A robot that slows down for no visible reason is confusing and hides a battery problem."
+    },
+    {
+      "q": "How does the guard's state get into the log?",
+      "correct": "Drivebase calls PowerLogger.setDriveScale(...)",
+      "wrong": ["The logger guesses from the current", "The Driver Station sends it", "It isn't logged at all"],
+      "explain": "The logger writes drive_scale and drive_limited; GET LOGS draws a LIMITED lane."
+    },
+    {
+      "q": "In our simulator test with a 300 milliohm battery, how many brownouts happened BEFORE the new code?",
+      "correct": "3",
+      "wrong": ["0", "30", "300"],
+      "explain": "3 brownouts before; 0 after adding slew limiting and the guard."
+    },
+    {
+      "q": "In that test, what happened to the peak current with slew limiting and the guard?",
+      "correct": "It dropped from about 30 A to about 16 A",
+      "wrong": ["It rose from about 16 A to about 30 A", "It stayed exactly the same", "It dropped to zero"],
+      "explain": "The big reversal spikes disappeared: 30.4 A down to 15.9 A."
+    },
+    {
+      "q": "With a HEALTHY 110 milliohm battery, how often should the guard kick in?",
+      "correct": "Rarely or never",
+      "wrong": ["Every reversal", "Every few seconds", "Constantly during TeleOp"],
+      "explain": "It's a safety net: it only steps in when something is really wrong."
+    },
+    {
+      "q": "If the guard fires a lot even with a GOOD battery, what should you check first?",
+      "correct": "Wiring and connectors",
+      "wrong": ["The driver's gamepad", "The flywheel's target RPM", "The camera settings"],
+      "explain": "Loose or poor connections add resistance and cause extra sag."
+    },
+    {
+      "q": "What happens if you set MAX_POWER_CHANGE_PER_SEC very low, like 1.0?",
+      "correct": "The robot feels sluggish to start and stop",
+      "wrong": ["The current spikes get bigger", "The robot drives faster", "The guard turns off"],
+      "explain": "A very slow ramp takes a full second to reach full power: smooth, but slow to respond."
+    },
+    {
+      "q": "Which call replaces the four direct setPower calls in driveFieldCentric()?",
+      "correct": "setWheelPowers(fl * scale, fr * scale, bl * scale, br * scale)",
+      "wrong": ["PowerLogger.mark(\"drive\")", "batteryGuardMessage()", "Math.max(1.0, max)"],
+      "explain": "setWheelPowers applies the slew limit, sets the motors and reports to the logger."
+    },
+    {
+      "q": "What is multiplied into 'scale' so the guard can slow the drive?",
+      "correct": "batteryGuardScale()",
+      "wrong": ["MAX_POWER_CHANGE_PER_SEC", "getLimitCount()", "OK_SECONDS"],
+      "explain": "scale = DRIVE_SPEED_SCALE x batteryGuardScale() / max: 1.0 normally, 0.70 while limited."
+    }
+  ]
+}
