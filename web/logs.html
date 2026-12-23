@@ -26,6 +26,8 @@ button{font:inherit;color:inherit}
 .run{position:relative}
 .run .del{position:absolute;top:5px;right:8px;color:var(--mut);font-size:11px;opacity:0;cursor:pointer;padding:2px 4px}
 .run:hover .del{opacity:1}.run .del:hover{color:var(--bad)}
+.run .sav{position:absolute;top:5px;right:28px;color:var(--mut);font-size:11px;opacity:0;cursor:pointer;padding:2px 4px}
+.run:hover .sav{opacity:1}.run .sav:hover{color:var(--ok)}
 .ulist{max-height:46vh;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#0b1224}
 .urow{display:grid;grid-template-columns:auto 1fr auto auto 44px;gap:10px;align-items:center;padding:5px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid #16213d}
 .urow:hover{background:#121c38}
@@ -80,7 +82,7 @@ body.empty .side .tools button{opacity:.4}
 .ev .ic{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;font-size:12px}
 .ev .tt{font-size:12px}.ev .dd{color:var(--mut);font-size:11px}
 .ev .tm{font-family:var(--mono);color:var(--mut);font-size:11px}
-.tools{display:flex;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
+.tools{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px 10px;border-top:1px solid var(--line)}
 .tools button{flex:1;background:#121c38;border:1px solid #2b3b68;border-radius:8px;padding:6px;cursor:pointer;font-size:12px}
 .modal{position:fixed;inset:0;background:#0009;display:none;place-items:center;z-index:50}
 .modal.show{display:grid}
@@ -151,6 +153,7 @@ body.empty .side .tools button{opacity:.4}
       <button id="calib">⚖ Calibrate Floodgate</button>
       <button id="png">🖼 Export PNG</button>
       <button id="copy">📋 Copy summary</button>
+      <button id="export" title="Save CSV files to your Downloads folder (Shift-click: this run only)">⬇ Export CSV</button>
     </div>
   </div>
 </div>
@@ -348,10 +351,11 @@ function badges(r, a){ const b = [];
 function renderRuns(){
   document.getElementById('runs').innerHTML = RUNS.map(r => { const a = r.an;
     return `<div class="run ${cur === r ? 'sel' : ''} ${cmp === r ? 'cmp' : ''}" data-id="${r.id}">
-      <span class="del" title="Remove from this browser (does not touch the robot)">✕</span><div class="t">${esc(r.name)}</div><div class="m">${esc(r.meta.date || '')} · ${esc(r.meta.ratio || r.meta.opmode || '')}${r.meta.pack ? ' · ' + esc(r.meta.pack) : ''}</div>
+      <span class="sav" title="Export this run as a .csv file">⬇</span><span class="del" title="Remove from this browser (does not touch the robot)">✕</span><div class="t">${esc(r.name)}</div><div class="m">${esc(r.meta.date || '')} · ${esc(r.meta.ratio || r.meta.opmode || '')}${r.meta.pack ? ' · ' + esc(r.meta.pack) : ''}</div>
       <div class="m mono">peak ${a.pk.toFixed(1)} A · min ${a.vmin.toFixed(2)} V</div><div class="badges">${badges(r, a)}</div></div>`; }).join('');
   for (const el of document.querySelectorAll('.run')) el.onclick = e => { const r = RUNS.find(x => x.id === el.dataset.id);
     if (e.target.classList.contains('del')){ removeRun(r); return; }
+    if (e.target.classList.contains('sav')){ exportRuns([r]); return; }
     if (e.shiftKey && cur && r !== cur){ cmp = cmp === r ? null : r; } else { cur = r; if (cmp === r) cmp = null; } show(); };
 }
 // Same file name = same run: a re-pull replaces the older copy instead of duplicating it.
@@ -506,7 +510,7 @@ function modal(h, b){ document.getElementById('mh').textContent = h; document.ge
 function fmtT(s){ if (s == null || isNaN(s)) return ''; s = Math.round(s * 10) / 10; const m = Math.floor(s / 60), r = s - m * 60; return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1); }
 function fmtDur(s){ return s >= 10 ? s.toFixed(1) + ' s' : (s * 1000).toFixed(0) + ' ms'; }
 function esc(s){ return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]); }
-function loadText(text, name, persist){ const r = parseCSV(text, name); if (!r.n) throw new Error('The file has no data rows yet (was the OpMode stopped before START?).'); addRun(r); if (persist) store.put(name, text); return r; }
+function loadText(text, name, persist){ const r = parseCSV(text, name); r.text = text; if (!r.n) throw new Error('The file has no data rows yet (was the OpMode stopped before START?).'); addRun(r); if (persist) store.put(name, text); return r; }
 function loadFiles(files){ for (const f of files){ const rd = new FileReader(); rd.onload = () => { try { cur = loadText(rd.result, f.name, true); cmp = null; show(); } catch (e){ modal('Could not load ' + f.name, '<p>' + esc(e.message) + '</p>'); } }; rd.readAsText(f); } }
 document.getElementById('pickfile').onclick = () => document.getElementById('file').click();
 document.getElementById('file').onchange = e => { loadFiles(e.target.files); e.target.value = ''; };
@@ -517,12 +521,22 @@ document.getElementById('calib').onclick = () => cur && calibrate();
 document.getElementById('copy').onclick = () => { if (!cur) return; navigator.clipboard && navigator.clipboard.writeText(summary()); modal('Summary copied', '<pre>' + esc(summary()) + '</pre>'); };
 document.getElementById('png').onclick = () => { if (!cur) return; const w = Math.max(...plots.map(p => p.ctx.canvas.width)), h = plots.reduce((s, p) => s + p.ctx.canvas.height, 0); const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.fillStyle = '#0a0f1c'; x.fillRect(0, 0, w, h); let y = 0; for (const p of plots){ x.drawImage(p.ctx.canvas, 0, y); y += p.ctx.canvas.height; } const a = document.createElement('a'); a.download = (cur.name || 'log').replace(/\.csv$/, '') + '.png'; a.href = c.toDataURL(); a.click(); };
 document.getElementById('mx').onclick = () => document.getElementById('modal').classList.remove('show');
+// Original file text when we have it (pulled / opened / stored); demo runs are rebuilt from their columns.
+function csvOf(r){ if (r.text) return r.text; const h = Object.keys(r.cols), out = ['# PowerLogger v2 (demo) name=' + r.name.replace(/\s+/g, '_'), h.join(',')];
+  for (let i = 0; i < r.n; i++) out.push(h.map(k => { const v = r.cols[k][i]; return v == null || (typeof v === 'number' && isNaN(v)) ? '' : (k === 'g1_btn' ? v.toString(16) : v); }).join(',')); return out.join('\n') + '\n'; }
+function fileName(r){ const n = r.name.replace(/[^\w.-]+/g, '_'); return /\.csv$/i.test(n) ? n : n + '.csv'; }
+async function exportRuns(list){
+  for (const r of list){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csvOf(r)], { type: 'text/csv' })); a.download = fileName(r);
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); await new Promise(res => setTimeout(res, 250)); }
+}
+document.getElementById('export').onclick = e => { const list = e.shiftKey ? (cur ? [cur] : []) : RUNS.filter(r => !r.demo); if (!list.length) return modal('Export CSV', '<p>No logs to export yet' + (RUNS.length ? ' (demo runs: use the ⬇ on the run itself).' : '.') + '</p>');
+  exportRuns(list); if (list.length > 1) modal('Export CSV', `<p>Saving ${list.length} files to your Downloads folder. If the browser asks to allow multiple downloads, click <b>Allow</b>.</p><pre>${esc(list.map(fileName).join('\n'))}</pre>`); };
 window.addEventListener('resize', () => cur && buildPlots());
 
 // ------------------------- browser storage (IndexedDB): pulled CSVs survive reloads -------------------------
 const store = (function(){
   let dbp = null;
-  function db(){ if (!dbp) dbp = new Promise((res, rej) => { const q = indexedDB.open('impulse-power-logs', 1); q.onupgradeneeded = () => q.result.createObjectStore('logs', { keyPath: 'name' }); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); return dbp; }
+  function db(){ if (!dbp) dbp = new Promise((res, rej) => { const q = indexedDB.open('impulse-power-logs', 2); q.onupgradeneeded = () => { if (!q.result.objectStoreNames.contains('logs')) q.result.createObjectStore('logs', { keyPath: 'name' }); }; q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); return dbp; }
   async function tx(mode, fn){ const d = await db(); return new Promise((res, rej) => { const t = d.transaction('logs', mode); const out = fn(t.objectStore('logs')); t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error); }); }
   return {
     put: (name, text) => tx('readwrite', s => s.put({ name, text, added: Date.now() })).then(() => true, e => { console.warn('log store', e); return false; }),
@@ -581,7 +595,7 @@ document.getElementById('back').onclick = () => { try { window.parent.impulseClo
 if (!robot) document.getElementById('back').style.display = 'none';
 
 show();
-store.all().then(rows => { rows.sort((a, b) => a.added - b.added); for (const row of rows){ try { addRun(parseCSV(row.text, row.name)); } catch (e){ console.warn('skip stored log', row.name, e); } } if (!cur && RUNS.length) cur = RUNS[0]; show(); });
+store.all().then(rows => { rows.sort((a, b) => a.added - b.added); for (const row of rows){ try { { const r = parseCSV(row.text, row.name); r.text = row.text; addRun(r); } } catch (e){ console.warn('skip stored log', row.name, e); } } if (!cur && RUNS.length) cur = RUNS[0]; show(); });
 </script>
 </body>
 </html>
