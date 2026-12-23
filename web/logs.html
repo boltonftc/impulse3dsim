@@ -180,7 +180,8 @@ function synth(opts){
   const vmax = 1.70 * ratio, tau = ratio > 1.2 ? 0.42 : 0.24, iTrac = 17.3 * ratio, istall = 9.2;
   const c = { t_s:[], op_t:[], dt_ms:[], floodgate_v:[], floodgate_a:[], control_hub_a:[], expansion_hub_a:[], hub_sum_a:[], battery_v:[],
     g1_lx:[], g1_ly:[], g1_rx:[], g1_ry:[], g1_lt:[], g1_rt:[], g1_btn:[], cmd_fl:[], cmd_fr:[], cmd_bl:[], cmd_br:[],
-    intake:[], feeder:[], fly_target:[], fly_cmd:[], fly_rpm:[], x:[], y:[], heading:[], phase:[] };
+    intake:[], feeder:[], fly_target:[], fly_cmd:[], fly_rpm:[], x:[], y:[], heading:[], vx:[], vy:[], omega:[],
+    whl_fl:[], whl_fr:[], whl_bl:[], whl_br:[], phase:[] };
   // driver script: [t0, t1, ly, lx, rx, buttons, mode]   mode: 'push' blocks the robot
   const S = [];
   const auto = [[0.0,1.2,0,0,0,0,'spin'],[1.2,3.0,0.9,0,0,0,''],[3.0,3.6,0,0,0,1,'shoot'],[3.6,6.0,-0.8,0.3,0.2,0,''],[6.0,8.5,0.9,0,0,0,''],
@@ -259,16 +260,21 @@ function synth(opts){
     H += w * dt * 57.3; const hr = H * Math.PI / 180;
     X += (vy * Math.cos(hr) - vx * Math.sin(hr)) * dt * 39.37; Y += (vy * Math.sin(hr) + vx * Math.cos(hr)) * dt * 39.37;
     if (Math.abs(X) > 66){ X = Math.sign(X) * 66; vy *= -0.2; } if (Math.abs(Y) > 66){ Y = Math.sign(Y) * 66; vy *= -0.2; }
+    // wheel encoders lead the chassis while it accelerates (and spin while pinned) = wheel slip
+    const lead = 0.2, wF = push ? drv * vmax * vs * 0.45 : vy + lead * (tvy - vy), wS = push ? 0 : vx + lead * (tvx - vx), wT = (w + lead * (tw - w)) * 0.22;
+    const wh = [wF + wS + wT, wF - wS - wT, wF - wS + wT, wF + wS - wT].map(v => v * 39.37 + N() * 0.4);
     let btn = 0; if (shoot && !auton) btn |= 4; if (!auton && push) btn |= 32; if (!auton && tt > 33 && tt < 34) btn |= 8; if (intakeOn && !auton && Math.sin(tt * 0.21) > -0.3 && Math.sin((tt - dt) * 0.21) <= -0.3) btn |= 1;
     const P = (k, v) => c[k].push(v);
     P('t_s', tt); P('dt_ms', dt * 1000); P('floodgate_v', fa / 24.24); P('floodgate_a', fa); P('control_hub_a', chA); P('expansion_hub_a', ehA);
     P('hub_sum_a', chA + ehA); P('battery_v', bat); P('g1_lx', lx); P('g1_ly', -ly); P('op_t', tt); P('g1_rx', rx); P('g1_ry', 0); P('g1_lt', 0); P('g1_rt', shoot && !auton ? 1 : 0);
     P('g1_btn', btn); P('cmd_fl', fl); P('cmd_fr', fr); P('cmd_bl', bl); P('cmd_br', br); P('intake', intakeOn ? 1 : 0); P('feeder', feed);
     P('fly_target', wantFly ? tgt : 0); P('fly_cmd', fcmd); P('fly_rpm', rpm); P('x', X); P('y', Y); P('heading', ((H % 360) + 360) % 360);
+    P('vx', (vy * Math.cos(hr) - vx * Math.sin(hr)) * 39.37); P('vy', (vy * Math.sin(hr) + vx * Math.cos(hr)) * 39.37); P('omega', w * 57.3);
+    P('whl_fl', wh[0]); P('whl_fr', wh[1]); P('whl_bl', wh[2]); P('whl_br', wh[3]);
     P('phase', auton ? (shoot ? 'auto:shoot' : 'auto:path') : (teleGap ? 'transition' : (push ? 'teleop:push' : 'teleop')));
   }
   return { id: opts.id, name: opts.name, synthetic: true,
-    meta: { opmode: 'MecanumDrive (+auto ShootAutoMid)', date: opts.date, version: 'PowerLogger v2 (synthetic)', ratio: ratio > 1.2 ? '468 RPM (24T:16T)' : '312 RPM 1:1', pack: opts.packName },
+    meta: { opmode: 'MecanumDrive (+auto ShootAutoMid)', date: opts.date, version: 'PowerLogger v3 (synthetic)', ratio: ratio > 1.2 ? '468 RPM (24T:16T)' : '312 RPM 1:1', pack: opts.packName },
     cols: c, n: c.t_s.length };
 }
 
@@ -310,12 +316,21 @@ function analyze(r){
     dsum += dt[i] || 0; if ((dt[i] || 0) > dmax){ dmax = dt[i]; dmaxT = t[i]; }
   }
   // events
-  const ev = [], ly = r.cols.g1_ly, sp = speedSeries(r);
+  let i0 = -1;
+  const ev = [], ly = r.cols.g1_ly, sp = groundSpeed(r), ws = wheelSpeed(r);
   if (ly){ for (let i = 1; i < r.n; i++){ if (Math.abs(ly[i]) > 0.75){ let j = i - 1; while (j > 0 && t[i] - t[j] < 0.35 && !(Math.abs(ly[j]) > 0.75 && Math.sign(ly[j]) !== Math.sign(ly[i]))) j--;
         if (j > 0 && t[i] - t[j] < 0.35 && Math.sign(ly[j]) !== Math.sign(ly[i])){ const w = win(r, t[i] - 0.05, t[i] + 0.35); ev.push({ k: 'rev', t: t[i], a: w.pk, v: w.vmin }); i = idxAt(r, t[i] + 0.8); } } } }
-  let i0 = -1; for (let i = 0; i < r.n; i++){ const hi = A[i] > 20; if (hi && i0 < 0) i0 = i; if ((!hi || i === r.n - 1) && i0 >= 0){ const d = t[i] - t[i0]; if (d > 0.5){ const w = win(r, t[i0], t[i]); ev.push({ k: 'hi', t: t[i0], d, a: w.pk, v: w.vmin }); } i0 = -1; } }
+  // spin reversals: turn (right trigger - left trigger) flipped from one side to the other
+  if (r.cols.g1_rt && r.cols.g1_lt){ const tr = r.cols.g1_rt.map((v, i) => v - r.cols.g1_lt[i]);
+    for (let i = 1; i < r.n; i++){ if (Math.abs(tr[i]) > 0.75){ let j = i - 1; while (j > 0 && t[i] - t[j] < 0.35 && !(Math.abs(tr[j]) > 0.75 && Math.sign(tr[j]) !== Math.sign(tr[i]))) j--;
+        if (j > 0 && t[i] - t[j] < 0.35 && Math.sign(tr[j]) !== Math.sign(tr[i])){ const w = win(r, t[i] - 0.05, t[i] + 0.35); ev.push({ k: 'srev', t: t[i], a: w.pk, v: w.vmin }); i = idxAt(r, t[i] + 0.8); } } } }
+  // wheel slip: encoders say the wheels are moving clearly faster than the Pinpoint says the robot is
+  if (ws && sp){ i0 = -1; let worst = 0; for (let i = 0; i <= r.n; i++){ const slip = i < r.n && ws[i] > 10 && ws[i] - sp[i] > Math.max(8, 0.35 * ws[i]);
+      if (slip){ if (i0 < 0){ i0 = i; worst = 0; } worst = Math.max(worst, 1 - sp[i] / ws[i]); }
+      else if (i0 >= 0){ const d = t[i - 1] - t[i0]; if (d >= 0.1){ const w = win(r, t[i0], t[i - 1]); ev.push({ k: 'slip', t: t[i0], d, a: w.pk, v: w.vmin, s: worst }); } i0 = -1; } } }
+  i0 = -1; for (let i = 0; i < r.n; i++){ const hi = A[i] > 20; if (hi && i0 < 0) i0 = i; if ((!hi || i === r.n - 1) && i0 >= 0){ const d = t[i] - t[i0]; if (d > 0.5){ const w = win(r, t[i0], t[i]); ev.push({ k: 'hi', t: t[i0], d, a: w.pk, v: w.vmin }); } i0 = -1; } }
   i0 = -1; for (let i = 0; i < r.n; i++){ const lo = V[i] < 8; if (lo && i0 < 0) i0 = i; if ((!lo || i === r.n - 1) && i0 >= 0){ const w = win(r, t[i0], t[i]); ev.push({ k: 'dip', t: t[i0], d: t[i] - t[i0], a: w.pk, v: w.vmin }); i0 = -1; } }
-  for (let i = 0; i < r.n; i++) if ((dt[i] || 0) > 100) ev.push({ k: 'stall', t: t[i], d: dt[i] / 1000 });
+  for (let i = 1; i < r.n; i++) if ((dt[i] || 0) > 100) ev.push({ k: 'stall', t: t[i], d: dt[i] / 1000 });
   if (sp && r.cols.cmd_fl){ i0 = -1; for (let i = 0; i < r.n; i++){ const cm = Math.max(Math.abs(r.cols.cmd_fl[i]), Math.abs(r.cols.cmd_fr[i])); const shove = cm > 0.6 && sp[i] < 4 && A[i] > 12;
       if (shove && i0 < 0) i0 = i; if ((!shove || i === r.n - 1) && i0 >= 0){ const d = t[i] - t[i0]; if (d > 0.5){ const w = win(r, t[i0], t[i]); ev.push({ k: 'push', t: t[i0], d, a: w.med, v: w.vmin }); } i0 = -1; } } }
   ev.sort((a, b) => a.t - b.t);
@@ -327,7 +342,7 @@ function analyze(r){
     const endLast = last ? last.t + (last.d || 0) : -9;
     if (last && e.t - endLast < 1.0 && e.k !== 'stall'){
       last.d = Math.max(endLast, e.t + (e.d || 0)) - last.t; last.n = (last.n || 1) + 1;
-      if (e.a != null) last.a = Math.max(last.a || 0, e.a); if (e.v != null) last.v = Math.min(last.v == null ? 99 : last.v, e.v);
+      if (e.a != null) last.a = Math.max(last.a || 0, e.a); if (e.s != null) last.s = Math.max(last.s || 0, e.s); if (e.v != null) last.v = Math.min(last.v == null ? 99 : last.v, e.v);
     } else merged.push(Object.assign({}, e));
   }
   ev.length = 0; ev.push(...merged);
@@ -338,6 +353,11 @@ function idxAt(r, tt){ const t = r.cols.t_s; let lo = 0, hi = r.n - 1; while (lo
 function win(r, a, b){ const A = amps(r), V = r.cols.battery_v || []; let pk = 0, vmin = 99; const arr = [];
   for (let i = idxAt(r, a); i < r.n && r.cols.t_s[i] <= b; i++){ pk = Math.max(pk, A[i]); vmin = Math.min(vmin, V[i]); arr.push(A[i]); }
   arr.sort((x, y) => x - y); return { pk, vmin, med: arr.length ? arr[arr.length >> 1] : NaN }; }
+// Ground speed: the Pinpoint's own velocity (v3) or, for older logs, differenced pose.
+function groundSpeed(r){ if (r._gs !== undefined) return r._gs; const C = r.cols; return (r._gs = C.vx && C.vy ? C.vx.map((v, i) => Math.hypot(v, C.vy[i])) : speedSeries(r)); }
+// Wheel speed: chassis translation implied by the 4 wheel encoders (mecanum forward kinematics; the turn part cancels).
+function wheelSpeed(r){ if (r._ws !== undefined) return r._ws; const C = r.cols; if (!C.whl_fl || !C.whl_fr || !C.whl_bl || !C.whl_br) return (r._ws = null);
+  return r._ws = C.whl_fl.map((fl, i) => { const fr = C.whl_fr[i], bl = C.whl_bl[i], br = C.whl_br[i]; return Math.hypot((fl + fr + bl + br) / 4, (fl - fr - bl + br) / 4); }); }
 function speedSeries(r){ const x = r.cols.x, y = r.cols.y, t = r.cols.t_s; if (!x || !y) return null; const s = new Array(r.n).fill(0);
   for (let i = 3; i < r.n; i++){ const d = t[i] - t[i - 3]; s[i] = d > 0 ? Math.hypot(x[i] - x[i - 3], y[i] - y[i - 3]) / d : 0; } return s; }
 
@@ -431,13 +451,19 @@ function buildPlots(){
   const vs = [{ label: 'Battery V', stroke: css('--vol'), width: 1.6, fill: 'rgba(52,211,153,.07)', value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(2) }], vd = [C.battery_v];
   const cv = alignCmp('battery_v'); if (cv){ vs.push({ label: 'compare', stroke: '#a78bfa', width: 1.2, dash: [5, 4], value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(2) }); vd.push(cv); }
   mk('VOLTS', 150, vs, vd, [5, 15], { draw: [guide([[9, '#fbbf24', '9 V'], [7, '#f87171', '7 V']])] });
+  const gs = groundSpeed(r), ws = wheelSpeed(r);
+  if (gs){
+    const ss = [{ label: C.vx ? 'ground (Pinpoint)' : 'ground (pose)', stroke: '#e5ecff', width: 1.6, value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(0) }], sd = [gs];
+    if (ws){ ss.push({ label: 'wheels (encoders)', stroke: '#e879f9', width: 1.2, value: (u, v) => v == null || isNaN(v) ? '—' : v.toFixed(0) }); sd.push(ws); }
+    mk('IN/S', 130, ss, sd, [0, null], { draw: [evMarks] });
+  }
   if (C.g1_ly){
     mk('STICKS', 120, [
       { label: 'ly (up = −1)', stroke: '#60a5fa', width: 1.3, value: (u, v) => v == null ? '—' : v.toFixed(2) },
       { label: 'lx (strafe)', stroke: '#f472b6', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) },
-      { label: 'rx (turn)', stroke: '#facc15', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) },
-      { label: 'rt', stroke: '#fb923c', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) }],
-      [C.g1_ly, C.g1_lx, C.g1_rx, C.g1_rt], [-1.1, 1.1]);
+      { label: 'rx', stroke: '#facc15', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) },
+      { label: 'turn (rt − lt)', stroke: '#fb923c', width: 1, value: (u, v) => v == null ? '—' : v.toFixed(2) }],
+      [C.g1_ly, C.g1_lx, C.g1_rx, C.g1_rt.map((v, i) => v - (C.g1_lt ? C.g1_lt[i] : 0))], [-1.1, 1.1]);
     // button "piano roll": each button its own row, filled when pressed
     const bs = [], bd = [];
     BTN.forEach((b, i) => { const arr = C.g1_btn.map(v => (v >> i) & 1 ? i + 0.75 : i); if (!arr.some((v, k) => v !== i)) return;
@@ -465,6 +491,7 @@ function drawMap(){
   for (const e of r.an.ev){ if (e.k === 'stall') continue; const i = idxAt(r, e.t); const [px, py] = f2p(C.x[i], C.y[i]); MX.fillStyle = EVC[e.k][1]; MX.beginPath(); MX.arc(px, py, 4, 0, 7); MX.fill(); }
   mapBase = MX.getImageData(0, 0, MAP.width, MAP.height);
 }
+function gsAt(r, i){ const g = groundSpeed(r), w = wheelSpeed(r); if (!g) return '—'; return g[i].toFixed(0) + (w ? ' / wheels ' + w[i].toFixed(0) : '') + ' in/s'; }
 function scrub(i){ if (!cur) return;
   const r = cur, C = r.cols; if (!r || i == null) return; i = Math.max(0, Math.min(r.n - 1, i));
   if (mapBase) MX.putImageData(mapBase, 0, 0);
@@ -474,18 +501,20 @@ function scrub(i){ if (!cur) return;
   const A = amps(r), f = (k, d, u) => C[k] ? (isNaN(C[k][i]) ? '—' : C[k][i].toFixed(d) + (u || '')) : '—';
   document.getElementById('readout').innerHTML = [['time', fmtT(C.t_s[i])], ['phase', C.phase ? C.phase[i] : '—'], ['current', A[i].toFixed(1) + ' A'], ['battery', f('battery_v', 2, ' V')],
     ['drive cmd', C.cmd_fl ? [C.cmd_fl[i], C.cmd_fr[i], C.cmd_bl[i], C.cmd_br[i]].map(v => v.toFixed(2)).join(' ') : '—'], ['flywheel', C.fly_rpm ? C.fly_rpm[i].toFixed(0) + ' rpm' : '—'],
+    ['speed', gsAt(r, i)],
     ['pose', C.x ? `${C.x[i].toFixed(0)}, ${C.y[i].toFixed(0)} in · ${C.heading[i].toFixed(0)}°` : '—'], ['buttons', C.g1_btn ? BTN.filter((b, k) => (C.g1_btn[i] >> k) & 1).join(' ') || '—' : '—']]
     .map(([k, v]) => `<span>${k}</span><span>${v}</span>`).join('');
 }
 
 // ------------------------------------- events -------------------------------------
-const EVC = { rev: ['⇄', '#f97316', 'Full-stick reversal'], hi: ['🔥', '#fbbf24', 'Sustained > 20 A'], dip: ['⚠', '#f87171', 'Battery < 8 V'], stall: ['⏱', '#a78bfa', 'Loop stall'], push: ['⛓', '#22d3ee', 'Shove / pinned'] };
+const EVC = { rev: ['⇄', '#f97316', 'Full-stick reversal'], hi: ['🔥', '#fbbf24', 'Sustained > 20 A'], dip: ['⚠', '#f87171', 'Battery < 8 V'], stall: ['⏱', '#a78bfa', 'Loop stall'], push: ['⛓', '#22d3ee', 'Shove / pinned'],
+  srev: ['⟲', '#fb7185', 'Spin reversal (triggers)'], slip: ['〰', '#e879f9', 'Wheel slip'] };
 function renderEvents(){
   const ev = cur.an.ev, el = document.getElementById('events');
   if (!ev.length){ el.innerHTML = '<div class="hint">No events — clean run.</div>'; return; }
   el.innerHTML = ev.map((e, i) => { const [ic, col, nm] = EVC[e.k];
     const det = e.k === 'stall' ? `${(e.d * 1000).toFixed(0)} ms gap — possible hub reset` :
-      `${e.n > 1 ? '×' + e.n + ' · ' : ''}${e.d ? e.d.toFixed(1) + ' s · ' : ''}${e.k === 'push' ? 'median' : 'peak'} ${e.a.toFixed(1)} A · min ${e.v.toFixed(2)} V`;
+      `${e.n > 1 ? '×' + e.n + ' · ' : ''}${e.d ? e.d.toFixed(1) + ' s · ' : ''}${e.s ? 'slip ' + Math.round(e.s * 100) + '% · ' : ''}${e.k === 'push' ? 'median' : 'peak'} ${e.a.toFixed(1)} A · min ${e.v.toFixed(2)} V`;
     return `<div class="ev" data-i="${i}"><div class="ic" style="background:${col}22;color:${col}">${ic}</div><div><div class="tt">${nm}</div><div class="dd">${det}</div></div><div class="tm">${fmtT(e.t)}</div></div>`; }).join('');
   for (const d of el.querySelectorAll('.ev')) d.onclick = () => { const e = ev[+d.dataset.i]; zoom(e.t - 1.5, e.t + (e.d || 0) + 2.5); };
 }
