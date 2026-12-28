@@ -1,0 +1,457 @@
+<h1>Auto-Aim Without a Turret: Point the Whole Robot</h1>
+
+<div class="blk blk-key">
+  <div class="blk-head">Before you start: two lessons you need first</div>
+  <p>This lesson is for robots with a <strong>fixed shooter on the back</strong>: no turret, and the shooter faces the
+  opposite way from the intake. It builds on two Advanced lessons:</p>
+  <ul>
+    <li><strong>Where Am I? Pinpoint Localization</strong>: your <code>Localization.java</code> reads the Pinpoint.</li>
+    <li><strong>Auto &rarr; TeleOp: Keep Your Place</strong>: auto leaves its position on the blackboard, TeleOp picks
+    it up, and holding RB at HOME tells the robot exactly where it is. Your <code>Localization.java</code> needs
+    <code>setPose()</code>, <code>isPoseKnown()</code> and <code>readLivePose()</code>, and your TeleOp needs the HOME
+    hold.</li>
+  </ul>
+  <p>Haven't done <em>Keep Your Place</em> yet? Do it first. Auto-aim is only as good as the robot's idea of where it
+  is. (You don't need the turret lessons, but if you read <em>Auto-Aim: Pointing the Turret</em>, sections 1 to 5
+  will feel very familiar.)</p>
+</div>
+
+<p>Tape a flashlight to the <strong>back of your hat</strong>. Now light up a door across the room. You can't swing
+the flashlight on its own, so you do the only thing you can: you <strong>turn your whole body around</strong> until
+your back faces the door. That's exactly our robot. The shooter is bolted to the back, so aiming it means turning the
+whole robot until its back points at the hive.</p>
+
+<figure>
+  <img src="images/rear_shooter_robot.jpg" alt="Top-down view of a mecanum robot. The front has a green intake roller with an arrow labeled intake. The back has an orange shooter. A dashed arrow from the shooter points at a hive cell behind the robot, labeled 'aim = turn your back to the cell'.">
+  <figcaption>Intake on the front, shooter on the back. To aim, the robot turns its <em>back</em> to the cell.</figcaption>
+</figure>
+
+<p>By the end of this lesson the driver will <strong>click the left stick</strong> and the robot will snap around to
+face its shooter at the hive, <strong>fast</strong>, while the driver keeps driving and strafing with that same
+stick. Touch a trigger and the driver is back in charge of turning. And because the aiming math lives in its own
+little method, your autos can use it too.</p>
+
+<p>A robot that turns itself is a bit harder than a turret that turns itself. A turret servo goes to the angle you
+ask for. A whole robot has <strong>momentum</strong>: spin it hard and it wants to keep spinning. Taming that is the
+second half of this lesson, and it's the same idea that makes cruise control, drones and self-driving cars smooth.</p>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">&#128274; Earn the code</div>
+  <p>This lesson ends with a reward: a complete <strong><code>HiveAim</code></strong> class, the
+  <code>Localization</code> and <code>Drivebase</code> additions, and the TeleOp lines that put it together. It
+  unlocks when you <strong>pass the quiz</strong> at the bottom: <strong>10 out of 12</strong>. Read each explanation
+  you miss; every question is something the robot really does.</p>
+</div>
+
+<hr>
+
+<h2>1. The same compass, a different turret</h2>
+
+<p>The robot already knows the two things a compass needs:</p>
+<ul>
+  <li><strong>Where it is:</strong> the Pinpoint tracks <code>x</code>, <code>y</code> and the heading, in field
+  inches, seen from <em>your</em> drivers.</li>
+  <li><strong>Where the hive is:</strong> it never moves, so we write it down once.</li>
+</ul>
+
+<p>Quick refresher on the graph paper we lay over the field (it's the same one the turret robot uses):</p>
+<ul>
+  <li><code>(0, 0)</code> is the <strong>center of the field</strong>. <strong>+X</strong> is the drivers'
+  <strong>right</strong>, <strong>+Y</strong> is <strong>away</strong> from the drivers.</li>
+  <li>Angles: <strong>0&deg;</strong> points along +X, and angles grow <strong>counter-clockwise</strong>.
+  <strong>90&deg;</strong> is facing straight away from your drivers, <strong>&minus;90&deg;</strong> is facing them.</li>
+  <li>The robot's <strong>heading</strong> is the angle its <strong>front</strong> (the intake) points.</li>
+</ul>
+
+<p>The near hive's two cells are at <strong>left</strong> <code>(&minus;11.4, &minus;12.75)</code> and
+<strong>right</strong> <code>(10.2, &minus;12.75)</code>. The field looks the same from both drivers' walls, so these
+numbers work on <strong>red and blue</strong>: always measured from your own wall, always the near hive.</p>
+
+<div class="blk blk-key">
+  <div class="blk-head">Turret robot vs. our robot</div>
+  <table>
+    <tr><th></th><th>Turret robot</th><th>Our robot (fixed rear shooter)</th></tr>
+    <tr><td>What turns?</td><td>Just the turret, on a servo</td><td><strong>The whole robot</strong>, on its wheels</td></tr>
+    <tr><td>The answer we need</td><td>a turret angle</td><td><strong>a heading</strong> for the robot</td></tr>
+    <tr><td>Which side shoots?</td><td>wherever the turret points</td><td>the <strong>back</strong>: front + 180&deg;</td></tr>
+    <tr><td>How it gets there</td><td>the servo goes straight to the angle</td><td><strong>we</strong> have to drive it there (a controller)</td></tr>
+  </table>
+</div>
+
+<figure>
+  <img src="images/whole_robot_turret.jpg" alt="Two robots side by side, seen from above. Left: a turret robot whose small turret swings to point at the hive while the robot body stays still. Right: a robot with a fixed shooter on its back that rotates its entire body so the back faces the hive. Caption: our turret is the whole robot.">
+  <figcaption>On a turret robot only the turret turns. On ours, the whole robot <em>is</em> the turret.</figcaption>
+</figure>
+
+<h2>2. The arrow to the cell, and atan2</h2>
+
+<p>Exactly like the turret lesson: to get from the robot to the cell, how far do you go <strong>over</strong> and how
+far <strong>up</strong>?</p>
+<pre><code>double dx = cellX - robotX;      // how far over   (always TARGET minus ROBOT)
+double dy = cellY - robotY;      // how far up
+double fieldAngle = Math.toDegrees(Math.atan2(dy, dx));   // which way the arrow points, -180..180</code></pre>
+<p><code>Math.atan2(dy, dx)</code> is the direction machine: put in &ldquo;how far up&rdquo; and &ldquo;how far
+over&rdquo;, and out pops the arrow's angle. It looks at the signs of <strong>both</strong> numbers, so it always
+knows which way the arrow really points (a calculator's <code>tan&#8315;&sup1;</code> can't).</p>
+
+<h2>3. The twist: our shooter is on the back</h2>
+
+<p>On a turret robot, the next step is &ldquo;field angle minus heading = turret angle.&rdquo; We don't have a turret
+angle. We want a <strong>heading</strong>: which way should the robot's front point so that its back points at the
+cell?</p>
+
+<p>The back of the robot always points the <strong>exact opposite way</strong> from the front: 180&deg; around. So if
+the arrow to the cell is at <code>fieldAngle</code>, the front must point at <code>fieldAngle + 180</code>.</p>
+
+<div class="blk blk-key">
+  <div class="blk-head">The one formula</div>
+  <p><strong>target heading = field angle to the cell + 180&deg;</strong> &nbsp;(then wrap it into &minus;180&hellip;180)</p>
+</div>
+
+<p>Then we wrap it, because angles go around in a circle: <strong>more than 180&deg;? Subtract 360.</strong>
+&minus;180&deg; or less? Add 360. (242.6&deg; and &minus;117.4&deg; point the same way.)</p>
+
+<div class="blk blk-hint">
+  <div class="blk-head">Why a named constant instead of just &ldquo;180&rdquo;?</div>
+  <p>The code calls it <code>SHOOTER_OFFSET_DEG</code>. Real shooters are almost never <em>perfectly</em> straight
+  back. If your shots always land a little to one side, you change <strong>one number</strong>, say to 178, instead
+  of hunting for a 180 buried in the math. A named number says what it <em>means</em>.</p>
+</div>
+
+<h2>4. How far to turn, and which way</h2>
+
+<p>We know where the front <em>should</em> point (the target) and where it <em>does</em> point (the heading). The
+difference is the <strong>error</strong>:</p>
+<pre><code>errorDeg = wrapDegrees(target - heading);    // + = turn counter-clockwise (left), - = turn clockwise (right)</code></pre>
+
+<p>Wrapping the error matters even more than wrapping the target. Say the target is &minus;170&deg; and the robot faces
+170&deg;. Plain subtraction says &minus;340&deg;: spin almost all the way around to the right. Wrapped, it's
+<strong>+20&deg;</strong>: a small turn to the left. Wrapping always picks the <strong>short way around</strong>, and
+unlike a turret with wires, a robot can turn either way forever.</p>
+
+<h2>5. Worked examples</h2>
+
+<p><strong>Example 1: the start spot.</strong> The robot is at <code>(0, &minus;32.4)</code>, facing away from the
+drivers (heading <strong>90&deg;</strong>), aiming at the right cell <code>(10.2, &minus;12.75)</code>.</p>
+<table>
+  <tr><th>Step</th><th>Math</th><th>Answer</th></tr>
+  <tr><td>dx, dy</td><td>10.2 &minus; 0, &nbsp; &minus;12.75 &minus; (&minus;32.4)</td><td>10.2, 19.65</td></tr>
+  <tr><td>field angle</td><td>atan2(19.65, 10.2)</td><td>62.6&deg;</td></tr>
+  <tr><td>+ 180, wrap</td><td>242.6 &minus; 360</td><td><strong>&minus;117.4&deg;</strong> = target heading</td></tr>
+  <tr><td>error</td><td>wrap(&minus;117.4 &minus; 90) = wrap(&minus;207.4)</td><td><strong>+152.6&deg;</strong>: turn left 153&deg;</td></tr>
+</table>
+<p>So the robot swings left (counter-clockwise) about 153&deg; until its front points down and to the left, and its
+back points up and to the right: right at the cell.</p>
+
+<p><strong>Example 2: on the right side.</strong> The robot is at <code>(48, &minus;40)</code>, facing 90&deg;. Right
+side, so the right cell.</p>
+<table>
+  <tr><th>Step</th><th>Math</th><th>Answer</th></tr>
+  <tr><td>dx, dy</td><td>10.2 &minus; 48, &nbsp; &minus;12.75 &minus; (&minus;40)</td><td>&minus;37.8, 27.25</td></tr>
+  <tr><td>field angle</td><td>atan2(27.25, &minus;37.8)</td><td>144.2&deg; (up and to the left)</td></tr>
+  <tr><td>+ 180, wrap</td><td>324.2 &minus; 360</td><td><strong>&minus;35.8&deg;</strong></td></tr>
+  <tr><td>error</td><td>wrap(&minus;35.8 &minus; 90)</td><td><strong>&minus;125.8&deg;</strong>: turn right 126&deg;</td></tr>
+</table>
+
+<p><strong>Example 3: right in front of the drivers.</strong> The robot is at <code>(9.7, &minus;60)</code> facing
+90&deg;. The cell is almost straight ahead (field angle 89.4&deg;), so the target is &minus;90.6&deg;: face the
+drivers. The error is <strong>179.4&deg;</strong>: a half turn. Left or right are nearly the same distance here, and
+wrapping just picks one.</p>
+
+<h2>6. Getting there: push harder when you're further away</h2>
+
+<p>A turret servo goes to the angle you ask for. A robot doesn't: we can only set a <strong>turn power</strong>, from
+&minus;1 to +1, every loop. So how much power? The simplest good answer: <strong>push in proportion to how far you
+still have to go.</strong></p>
+<pre><code>double ccw = KP * errorDeg;      // KP = 0.04: 10 deg off -> 0.4 power, 25 deg or more -> full power</code></pre>
+
+<p>That's a <strong>P controller</strong> (P for <em>proportional</em>), the same idea as the flywheel lesson's
+correction. Way off? Full power. Almost there? Gentle. Right on? Zero. With <code>KP = 0.04</code>, anything more than
+25&deg; off gets full power, so big turns are as fast as the robot can spin.</p>
+
+<h2>7. The problem with going fast: momentum</h2>
+
+<p>Spin around on an office chair, then try to stop <em>exactly</em> facing the door. You'll sail right past it. You
+were still turning when you got there, and spinning things like to keep spinning.</p>
+
+<p>A fast P controller has the same problem. It keeps pushing hard until the very last moment, arrives still spinning
+at full speed, overshoots, sees an error the other way, pushes back hard, overshoots again&hellip; The robot
+<strong>wobbles</strong> back and forth around the target. Lower <code>KP</code> and it stops wobbling, but now it's
+<strong>slow</strong>. That's the trade-off: P alone gives you fast <em>or</em> steady, not both.</p>
+
+<div class="blk blk-hint">
+  <div class="blk-head">Wobbling also costs your battery</div>
+  <p>Remember the <em>Power &amp; Brownouts</em> lesson? The biggest current spikes came from slamming the turn from
+  one way to the other: 20&ndash;28&nbsp;A each time. A wobbling aim does exactly that, several times a second. Smooth
+  aiming isn't just prettier; it's easier on the battery.</p>
+</div>
+
+<h2>8. The fix: a brake that knows how fast you're turning</h2>
+
+<p>How do you stop a shopping cart exactly at the car? You push it, and <strong>as it picks up speed near the car, you
+start pulling back</strong>. You're not looking at how far away the car is any more; you're feeling how fast the cart
+is going. The Pinpoint can feel that too: it measures the robot's <strong>turn rate</strong> in degrees per second.
+So we add a second part:</p>
+
+<pre><code>double rate = localization.getTurnRateDegPerSec();   // + = turning counter-clockwise
+double ccw  = KP * errorDeg  -  KD * rate;           // push toward the target, brake on the way in</code></pre>
+
+<ul>
+  <li><strong>The push</strong> (<code>KP &times; error</code>): how far is left to go.</li>
+  <li><strong>The brake</strong> (<code>&minus;KD &times; rate</code>): how fast we're already going. It always pushes
+  <em>against</em> the turn. While the robot is far away the push is much bigger, so it still speeds up. As it
+  closes in, the push shrinks and the brake takes over, so it <strong>arrives slowly</strong> instead of flying
+  past.</li>
+</ul>
+
+<p>That's a <strong>PD controller</strong> (D for <em>derivative</em>, a fancy word for &ldquo;how fast it's
+changing&rdquo;). It's what lets us turn <code>KP</code> up to &ldquo;aggressive&rdquo; and still land cleanly. With
+<code>KD = 0.004</code>, spinning at 250&deg;/s adds a full power unit of brake.</p>
+
+<figure>
+  <img src="images/push_and_brake.jpg" alt="A cartoon of a robot spinning toward a target line, with two arrows on it: an orange push arrow labeled 'push = KP x how far to go' that shrinks as the robot gets close, and a blue brake arrow labeled 'brake = KD x how fast you're turning' that grows. Below, two small graphs: P only, which overshoots and wobbles, and P plus brake, which glides in and stops.">
+  <figcaption>The push gets you there fast; the brake makes you arrive gently.</figcaption>
+</figure>
+
+<h3>Try it</h3>
+
+<p>Here's a robot with a rear shooter on a field. <strong>Drag the robot</strong> anywhere, or turn it with the slider.
+Click <strong>AIM</strong> and watch it turn its back to the cell. Then press <strong>Snap test</strong> with each
+preset: it turns the robot 150&deg; away and times how long it takes to settle. The graph under the field shows the
+error: wobbles show up as waves crossing the green band.</p>
+
+<div class="blk blk-widget">
+  <rear-aim-widget></rear-aim-widget>
+</div>
+
+<div class="blk blk-key">
+  <div class="blk-head">Things to try</div>
+  <ul>
+    <li><strong>Gentle P only:</strong> no wobble, but slow. Count how long it takes.</li>
+    <li><strong>Aggressive P only:</strong> fast&hellip; and then it overshoots and swings back. How many swings?</li>
+    <li><strong>Aggressive + brake (our code):</strong> just as fast to start, but it glides in. That's the one we
+    use.</li>
+    <li>Set <code>KD</code> way too high. Now the brake is so strong the robot <em>crawls</em> into the target. Too
+    much brake is slow too.</li>
+    <li>Turn AIM on and <strong>drag the robot</strong> across the field: it keeps its back on the cell while it
+    &ldquo;strafes&rdquo;. Drag it slowly across the middle strip and see when it switches cells.</li>
+  </ul>
+</div>
+
+<h2>9. Two small details that make it work on a real robot</h2>
+
+<p><strong>Close enough is close enough.</strong> If the error is under <code>ON_TARGET_DEG</code> (1.5&deg;), we set
+the turn to zero. Without it, the robot would keep twitching back and forth over a fraction of a degree forever, and
+the telemetry could never say <strong>ON TARGET</strong>. 1.5&deg; is about an inch of sideways miss at 40 inches:
+well inside a hive cell.</p>
+
+<p><strong>The smallest push that still moves.</strong> Try pushing a heavy box across the floor with one finger:
+nothing happens until you push <em>hard enough</em>. Wheels and gearboxes are the same. At 3&deg; off, the P part asks
+for 0.12 power, and once the brake takes a bite it might drop to 0.05, which can be too little to turn the robot at
+all. So if we're not on target yet, we never push less than <code>MIN_TURN</code> (0.08):</p>
+<pre><code>if (Math.abs(errorDeg) &lt; ON_TARGET_DEG) {
+    ccw = 0.0;                                  // close enough: stop
+} else if (Math.abs(ccw) &lt; MIN_TURN) {
+    ccw = Math.copySign(MIN_TURN, errorDeg);    // too gentle to move: the minimum push, toward the target
+}</code></pre>
+<p><code>Math.copySign(a, b)</code> means &ldquo;the size of <code>a</code> with the sign of <code>b</code>&rdquo;: 0.08,
+pointed whichever way the error says.</p>
+
+<h2>10. The sign flip (the bug everyone hits once)</h2>
+
+<p>All our math uses the field's rule: <strong>+ is counter-clockwise</strong>. But look at how your
+<code>Drivebase</code> turns: <code>turn = right_trigger - left_trigger</code>. The <strong>right</strong> trigger
+turns the robot <strong>clockwise</strong>. In the drivebase, <strong>+ is clockwise</strong>. Opposite rules!</p>
+
+<p>So the very last line of <code>turnPower()</code> flips the sign:</p>
+<pre><code>return -ccw;      // our math: + = counter-clockwise.  Drivebase: + = clockwise.</code></pre>
+
+<div class="blk blk-hint">
+  <div class="blk-head">How you'll know if a sign is wrong</div>
+  <p>If the robot <strong>spins faster and faster</strong> the moment you turn aiming on, the sign is backwards: every
+  &ldquo;correction&rdquo; pushes it further away. Turn aiming off (touch a trigger) and check the <code>-ccw</code>.
+  If it settles but with the <strong>intake</strong> facing the hive, the 180&deg; offset is missing.</p>
+</div>
+
+<h2>11. Which cell? The one on your side</h2>
+
+<p>Same rule as the turret robot. The robot aims at the cell on <strong>its own side</strong> of the field, with a
+<strong>dead zone</strong> 6&Prime; wide on each side of the middle:</p>
+<ul>
+  <li>x more than <strong>+6</strong> &rarr; right cell. &nbsp; x less than <strong>&minus;6</strong> &rarr; left cell.</li>
+  <li>In between &rarr; <strong>keep the cell you already had</strong>, so odometry wobble on the center line can't
+  make the robot whip back and forth between two cells.</li>
+</ul>
+<p>The robot starts on the right cell, because that's the one raised at the start of the match.</p>
+
+<h2>12. Where am I? Don't guess</h2>
+
+<p>Everything above needs a true <code>x</code>, <code>y</code> and heading. That's why <em>Keep Your Place</em> is a
+must:</p>
+<ul>
+  <li><strong>After auto:</strong> TeleOp picks up auto's note, so aiming works from the first second.</li>
+  <li><strong>No note?</strong> <code>isPoseKnown()</code> is false, <code>turnPower()</code> returns 0 (no turning), and
+  the telemetry says <strong>&ldquo;position unknown: park at HOME, hold RB&rdquo;</strong>. A confident spin to the
+  wrong place would be worse than nothing.</li>
+  <li><strong>HOME:</strong> back on your drivers' wall, facing away, left side on the loading zone's tape; hold RB for
+  half a second. It's also the fix for drift after a rough match.</li>
+</ul>
+<p>One more thing for the brake: we read the heading <strong>and</strong> the turn rate from the
+<strong>Pinpoint</strong>, the same sensor that gives us <code>x</code> and <code>y</code>, so all of them agree. That
+needs one tiny new getter in <code>Localization</code>: <code>getTurnRateDegPerSec()</code>.</p>
+
+<h2>13. Driving while aiming</h2>
+
+<p>This is where a fixed shooter shines: the driver never has to stop. The <strong>left stick</strong> keeps driving
+and strafing, field-centric as always; aim only takes over <strong>turning</strong>. To make that possible,
+<code>Drivebase</code> gets a second version of <code>driveFieldCentric()</code> that takes the turn from us instead of
+from the triggers:</p>
+<pre><code>public void driveFieldCentric(Gamepad gamepad, double headingRadians) {
+    driveFieldCentric(gamepad, headingRadians, gamepad.right_trigger - gamepad.left_trigger);
+}
+
+public void driveFieldCentric(Gamepad gamepad, double headingRadians, double turn) {
+    double drive  = -gamepad.left_stick_y;
+    double strafe =  gamepad.left_stick_x;
+    // ... everything else exactly as before ...
+}</code></pre>
+
+<div class="blk blk-key">
+  <div class="blk-head">New Java tool: overloading</div>
+  <p>Two methods can share a name if they take <strong>different inputs</strong>. Java picks the one that matches:
+  <code>driveFieldCentric(gamepad1, heading)</code> calls the first, <code>driveFieldCentric(gamepad1, heading,
+  turn)</code> calls the second. The old one just hands the triggers to the new one, so every place that already
+  calls it keeps working, and the mixing math lives in <strong>one</strong> place.</p>
+</div>
+
+<p>In the TeleOp, the left stick <strong>click</strong> (L3) toggles aiming, and touching either trigger hands turning
+back to the driver:</p>
+<pre><code>if (gamepad1.left_stick_button &amp;&amp; !previousL3) aiming = !aiming;           // click = toggle
+previousL3 = gamepad1.left_stick_button;
+if (gamepad1.left_trigger &gt; 0.1 || gamepad1.right_trigger &gt; 0.1) aiming = false;   // driver takes over
+double turn = aiming ? aim.turnPower(robot.localization)
+                     : gamepad1.right_trigger - gamepad1.left_trigger;
+robot.drive.driveFieldCentric(gamepad1, heading, turn);
+telemetry.addLine(aiming ? aim.getStatus() : "AIM: off (click the left stick)");</code></pre>
+
+<ul>
+  <li><strong>Why a toggle?</strong> Holding a stick button down while also pushing that stick around is hard on the
+  thumb. Click once, let go, keep driving.</li>
+  <li><strong>Why do the triggers cancel it?</strong> So the driver is <em>never</em> fighting the robot. If they want
+  to turn, they turn, and aiming gets out of the way. Click again to re-aim.</li>
+  <li><code>!previousL3</code> is the same <strong>edge detection</strong> you used for the intake buttons: one click =
+  one toggle, no matter how long the button is held.</li>
+</ul>
+
+<div class="blk blk-hint">
+  <div class="blk-head">Full-speed strafing and aiming share the motors</div>
+  <p>Mecanum wheels can only go so fast. If the driver is strafing at full stick <em>and</em> aiming wants to turn,
+  the drivebase scales everything down to fit, so the aim may trail by 10&deg; or so while you race along. Ease off
+  the stick for a moment and it snaps back on target. Shoot when the telemetry says <strong>ON TARGET</strong>.</p>
+</div>
+
+<h2>14. Using it in auto</h2>
+
+<p><code>targetHeading(x, y)</code> is pure math: no motors, no sensors. So an auto can ask &ldquo;which way should I
+face to shoot from <em>there</em>?&rdquo; for any spot, before the robot even gets there. In a Pedro auto, use it as
+the heading of your shooting pose, and Pedro turns the robot while it drives there:</p>
+<pre><code>HiveAim aim = new HiveAim();
+// your shooting spot: same x and y as before, but the heading comes from the aim math
+Pose pose4 = new Pose(16.67, -44.59, Math.toRadians(aim.targetHeading(16.67, -44.59)));
+// the path into it already says:  .setLinearHeadingInterpolation(pose3.getHeading(), pose4.getHeading())</code></pre>
+
+<p>Don't run <code>turnPower()</code> inside a Pedro path: Pedro and your code would both be setting the same four
+motors. Let Pedro do the turning in auto; use <code>turnPower()</code> in TeleOp.</p>
+
+<h2>15. Tuning it on the real robot</h2>
+
+<p>The starting numbers are tuned to be <strong>aggressive</strong>: a full-power snap with the brake doing the
+landing. Your robot's weight, wheels and battery all change how it spins, so watch the telemetry
+(<code>AIM: RIGHT cell 3 deg off</code>) and adjust <strong>one number at a time</strong>:</p>
+<table>
+  <tr><th>What you see</th><th>What to change</th></tr>
+  <tr><td>Spins faster and faster, never settles</td><td>The sign is flipped (section 10). Check <code>return -ccw;</code></td></tr>
+  <tr><td>Settles with the <strong>intake</strong> facing the hive</td><td><code>SHOOTER_OFFSET_DEG</code> must be 180</td></tr>
+  <tr><td>Overshoots and swings back</td><td>Raise <code>KD</code> (0.004 &rarr; 0.005), or lower <code>KP</code> a little</td></tr>
+  <tr><td>Slows to a crawl long before the target</td><td>Lower <code>KD</code></td></tr>
+  <tr><td>Stops 2&ndash;4&deg; short and sits there</td><td>Raise <code>MIN_TURN</code> (0.08 &rarr; 0.10)</td></tr>
+  <tr><td>Twitches back and forth on target</td><td>Lower <code>MIN_TURN</code>, or widen <code>ON_TARGET_DEG</code> to 2</td></tr>
+  <tr><td>Aimed (&ldquo;ON TARGET&rdquo;) but shots land to one side</td><td>Nudge <code>SHOOTER_OFFSET_DEG</code> (e.g. 178 or 182)</td></tr>
+  <tr><td>Aimed at the wrong place entirely</td><td>The position is wrong: park at HOME, hold RB</td></tr>
+</table>
+
+<h2>16. Test it in the simulator</h2>
+
+<ol>
+  <li>Tell the sim your shooter is on the back: <strong>Settings &rarr; robot tuning &rarr; shooter faces &rarr;
+  BACK</strong>. It's saved with your package (<code>sim_tuning.json</code>), so it goes with your code to GitHub. If
+  your Indexer feeds with a <em>negative</em> power (like <code>setPower(-1.0)</code>), also set <strong>feeder
+  direction &rarr; REVERSED</strong>, or the sim won't shoot when you feed.</li>
+  <li>Run one of your autos first (one that leaves its note), or start TeleOp and hold RB at HOME (keyboard:
+  <strong>V</strong>).</li>
+  <li>Check <strong>Pose known: true</strong> on the Driver Hub.</li>
+  <li>Click the left stick (keyboard: <strong>Z</strong>). The robot should snap around and the telemetry should
+  say <strong>ON TARGET</strong>.</li>
+  <li>Strafe along the side wall (<strong>A/D</strong>). The back should stay on the cell.</li>
+  <li>Touch a trigger (<strong>Q/E</strong>): aiming turns off and you're turning again.</li>
+  <li>Spin up the flywheel and shoot. The pollen should fly out the back toward the cell.</li>
+</ol>
+
+<h2>17. The code: all together</h2>
+
+<p>Here's the heart of <code>HiveAim</code>. Every line is one idea from this lesson:</p>
+
+<pre><code>public double targetHeading(double robotX, double robotY) {
+    if (robotX &gt; DEAD_ZONE)  aimingRight = true;                   // 0. which cell? (dead zone: no change)
+    if (robotX &lt; -DEAD_ZONE) aimingRight = false;
+    double targetX = aimingRight ? RIGHT_CELL_X : LEFT_CELL_X;
+
+    double dx = targetX - robotX;                                 // 1. the arrow to the cell
+    double dy = CELL_Y - robotY;
+    double fieldAngle = Math.toDegrees(Math.atan2(dy, dx));       // 2. which way it points
+    return wrapDegrees(fieldAngle + SHOOTER_OFFSET_DEG);          // 3. turn our BACK to it
+}
+
+public double turnPower(Localization localization) {
+    if (!localization.isPoseKnown()) return 0.0;                  //    don't guess
+
+    double target = targetHeading(localization.getXInches(), localization.getYInches());
+    errorDeg = wrapDegrees(target - localization.getHeadingDegrees());   // 4. how far, which way
+
+    double rate = localization.getTurnRateDegPerSec();
+    double ccw = KP * errorDeg - KD * rate;                       // 5. push + brake
+
+    if (Math.abs(errorDeg) &lt; ON_TARGET_DEG) ccw = 0.0;            // 6. close enough / minimum push
+    else if (Math.abs(ccw) &lt; MIN_TURN) ccw = Math.copySign(MIN_TURN, errorDeg);
+    ccw = Math.max(-1.0, Math.min(1.0, ccw));
+
+    return -ccw;                                                  // 7. Drivebase: + = clockwise
+}</code></pre>
+
+<p>The complete file you unlock also has the constants, the telemetry status text, <code>isOnTarget()</code> (handy in
+autos: &ldquo;don't shoot until it's true&rdquo;), and <code>wrapDegrees()</code>.</p>
+
+<p>Notice what it doesn't need: no new hardware, no turret, no camera. A Pinpoint you already have, two numbers for
+the hive, <code>atan2</code>, and a push-plus-brake. That's the whole trick.</p>
+
+<div class="blk blk-todo">
+  <div class="blk-head">To Do</div>
+  <ul>
+    <li>Play with the widget until you can predict what <em>Aggressive P only</em> will do before you press Snap
+    test.</li>
+    <li>Take the quiz below. You need <strong>10 out of 12</strong> to <strong>unlock the HiveAim code</strong>.</li>
+    <li>Add the code, set <strong>shooter faces &rarr; BACK</strong> in the sim, and test it with the steps in section 16.</li>
+    <li>On the real robot: tune with the table in section 15, one number at a time. Write down what you changed.</li>
+  </ul>
+</div>
+
+<div class="blk blk-challenge">
+  <div class="blk-head">Challenge: aim in auto</div>
+  <p>Pick the shooting spot in one of your autos. Use <code>aim.targetHeading(x, y)</code> for that pose's heading (section
+  14), so the robot arrives already aimed. Then run it in the simulator with <strong>shooter faces &rarr; BACK</strong>
+  and watch where the preloads go.</p>
+</div>
+
+<hr>
+
+<span class="act" data-action="complete" data-arg="Mark Complete">&#10003; Mark Complete</span>

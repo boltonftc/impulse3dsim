@@ -1,0 +1,338 @@
+{
+  "title": "Auto-Aim Without a Turret Quiz",
+  "draw": 12,
+  "pass": 0.83,
+  "intro": "12 questions drawn from a pool of 30. You need 10 out of 12 to unlock the HiveAim code.",
+  "questions": [
+    {
+      "q": "Our robot has no turret. How does it aim the shooter at the hive?",
+      "correct": "It turns the whole robot",
+      "wrong": [
+        "It tilts the shooter up and down on a servo",
+        "It drives closer until the cell is straight ahead",
+        "It spins the flywheel faster or slower"
+      ],
+      "explain": "The shooter is bolted to the back, so the whole robot is the turret. Aiming means turning the robot until its back faces the cell."
+    },
+    {
+      "q": "Which formula gives the heading the robot's FRONT should point?",
+      "correct": "Field angle to the cell + 180 deg",
+      "wrong": [
+        "Field angle to the cell - heading",
+        "Field angle to the cell + 90 deg",
+        "Field angle to the cell, unchanged"
+      ],
+      "explain": "The back always points the opposite way from the front. So for the back to face the cell, the front must point at the field angle + 180 deg (then wrap it)."
+    },
+    {
+      "q": "Why does the code use SHOOTER_OFFSET_DEG instead of just typing 180 in the math?",
+      "correct": "So you can nudge one named number if shots land to one side",
+      "wrong": [
+        "Because Java does not allow plain numbers inside math",
+        "Because the offset changes on its own during the match",
+        "So the robot can switch to shooting out the front later"
+      ],
+      "explain": "Real shooters are rarely perfectly straight back. A named constant says what it means, and you can change it to 178 or 182 in one place."
+    },
+    {
+      "q": "The robot settles nicely, but the INTAKE is facing the hive instead of the shooter. What is most likely wrong?",
+      "correct": "The 180 deg offset is missing",
+      "wrong": [
+        "The sign flip at the end is missing",
+        "KD is set much too high",
+        "MIN_TURN is set too low"
+      ],
+      "explain": "Without the +180, the code points the front at the cell. SHOOTER_OFFSET_DEG must be 180 for a rear shooter."
+    },
+    {
+      "q": "The field angle from the robot to the cell is 62.6 deg. What is the target heading after adding 180 and wrapping?",
+      "correct": "-117.4 deg",
+      "wrong": [
+        "242.6 deg",
+        "117.4 deg",
+        "-62.6 deg"
+      ],
+      "explain": "62.6 + 180 = 242.6, which is more than 180, so subtract 360: -117.4 deg. Both point the same way, but we keep angles in -180..180."
+    },
+    {
+      "q": "The target is -117.4 deg and the robot faces 90 deg. Plain subtraction gives -207.4. What is the wrapped error?",
+      "correct": "+152.6 deg: turn left",
+      "wrong": [
+        "-207.4 deg: turn right",
+        "-152.6 deg: turn right",
+        "+27.4 deg: turn left"
+      ],
+      "explain": "-207.4 is -180 or less, so add 360: +152.6. Plus means counter-clockwise, so the robot turns left about 153 deg."
+    },
+    {
+      "q": "The target heading is -170 deg and the robot faces 170 deg. What is the wrapped error?",
+      "correct": "+20 deg, a small turn left",
+      "wrong": [
+        "-340 deg, nearly a full spin right",
+        "-20 deg, a small turn right",
+        "+340 deg, nearly a full spin left"
+      ],
+      "explain": "-170 - 170 = -340, and adding 360 gives +20. Wrapping always picks the short way around."
+    },
+    {
+      "q": "The robot is at (0, -32.4) aiming at the right cell (10.2, -12.75). What are dx and dy?",
+      "correct": "dx = 10.2, dy = 19.65",
+      "wrong": [
+        "dx = -10.2, dy = -19.65",
+        "dx = 10.2, dy = -45.15",
+        "dx = 19.65, dy = 10.2"
+      ],
+      "explain": "Always TARGET minus ROBOT: dx = 10.2 - 0 = 10.2 and dy = -12.75 - (-32.4) = 19.65."
+    },
+    {
+      "q": "What does this line do?\ndouble ccw = KP * errorDeg;",
+      "correct": "Pushes harder the further we are from target",
+      "wrong": [
+        "Pushes at the same power no matter the error",
+        "Brakes harder the faster the robot is already spinning around",
+        "Pushes harder the closer we get to the target"
+      ],
+      "explain": "That's a P (proportional) controller: power grows with the error. Way off means full power, almost there means gentle, right on means zero."
+    },
+    {
+      "q": "With KP = 0.04, how much turn power does the P part ask for when the robot is 10 deg off?",
+      "correct": "0.4",
+      "wrong": [
+        "0.04",
+        "4.0",
+        "0.25"
+      ],
+      "explain": "0.04 x 10 = 0.4. At 25 deg or more, 0.04 x 25 = 1.0, so anything further off gets full power."
+    },
+    {
+      "q": "With a fast P-only controller (high KP, no brake), what usually happens near the target?",
+      "correct": "It overshoots and wobbles back and forth",
+      "wrong": [
+        "It slows down smoothly and stops dead on",
+        "It stops a few degrees early and just sits",
+        "It turns the long way around every time"
+      ],
+      "explain": "The robot arrives still spinning fast. Momentum carries it past, it pushes back hard, overshoots again, and wobbles."
+    },
+    {
+      "q": "If you only LOWER KP on a P-only controller to stop the wobble, what's the catch?",
+      "correct": "The aim gets slow",
+      "wrong": [
+        "The robot aims at the wrong cell",
+        "The robot spins the wrong way",
+        "The battery drains much faster"
+      ],
+      "explain": "P alone gives you fast or steady, not both. That trade-off is why we add the brake."
+    },
+    {
+      "q": "Why is a wobbling aim bad for the battery?",
+      "correct": "Reversing the turn again and again causes big current spikes",
+      "wrong": [
+        "The Pinpoint uses more power when the robot is spinning",
+        "The flywheel slows down every time the robot changes direction",
+        "Wobbling keeps the motors at zero power, which drains the hub"
+      ],
+      "explain": "From the Power & Brownouts lesson: slamming the turn from one way to the other pulled 20-28 A each time. A wobbling aim does that several times a second."
+    },
+    {
+      "q": "What does this line add compared to P alone?\ndouble ccw = KP * errorDeg - KD * rate;",
+      "correct": "A brake against how fast we're turning",
+      "wrong": [
+        "A boost that pushes harder and harder the faster we turn",
+        "A timer that stops the turn after one second",
+        "A check that we are aiming at the right cell"
+      ],
+      "explain": "-KD x rate always pushes against the turn. Far away the push wins and the robot speeds up; close in, the brake takes over so it arrives gently."
+    },
+    {
+      "q": "Where does the code get the turn rate for the brake?",
+      "correct": "The Pinpoint, through getTurnRateDegPerSec()",
+      "wrong": [
+        "The IMU in the Control Hub, through getYaw()",
+        "The triggers, through right_trigger - left_trigger",
+        "The drive motor encoders, through getVelocity()"
+      ],
+      "explain": "Reading heading, turn rate, x and y all from the Pinpoint means they all agree. Localization just needs one tiny new getter."
+    },
+    {
+      "q": "With KD = 0.004, how fast does the robot have to spin for the brake to add a full 1.0 of power?",
+      "correct": "250 deg per second",
+      "wrong": [
+        "25 deg per second",
+        "400 deg per second",
+        "40 deg per second"
+      ],
+      "explain": "0.004 x 250 = 1.0. That's why a hard snap gets a strong brake right when it's needed most."
+    },
+    {
+      "q": "In the simulator you set KD way too high. What do you see?",
+      "correct": "The robot crawls slowly into the target",
+      "wrong": [
+        "The robot wobbles more than before",
+        "The robot spins faster and faster",
+        "The robot aims at the other cell"
+      ],
+      "explain": "Too much brake fights the push the whole way in. Too much brake is slow too; the tuning table says: slows to a crawl, lower KD."
+    },
+    {
+      "q": "The robot overshoots and swings back on every snap. What's the first fix from the tuning table?",
+      "correct": "Raise KD a little, like 0.004 to 0.005",
+      "wrong": [
+        "Raise MIN_TURN, like 0.08 to 0.10",
+        "Set SHOOTER_OFFSET_DEG to 178",
+        "Make the dead zone 12 inches wide"
+      ],
+      "explain": "Overshoot means the robot arrives too fast. More brake (or a little less KP) lets it glide in."
+    },
+    {
+      "q": "What does this code do?\nif (Math.abs(errorDeg) < ON_TARGET_DEG) ccw = 0.0;",
+      "correct": "Stops turning when we're within 1.5 deg",
+      "wrong": [
+        "Turns at full power when under 1.5 deg",
+        "Stops turning when we're within 15 deg",
+        "Switches cells when we're within 1.5 deg"
+      ],
+      "explain": "Close enough is close enough. Without it, the robot would twitch over a fraction of a degree forever and never show ON TARGET."
+    },
+    {
+      "q": "Why is there a MIN_TURN of 0.08?",
+      "correct": "A tiny push may be too weak to turn the robot at all",
+      "wrong": [
+        "The motors overheat if they are ever given less than 0.08 power",
+        "It keeps the robot turning after it reaches the target",
+        "It limits the top speed so the robot doesn't wobble"
+      ],
+      "explain": "Like pushing a heavy box with one finger, nothing moves until you push hard enough. If we're not on target, we never push less than 0.08."
+    },
+    {
+      "q": "What does Math.copySign(MIN_TURN, errorDeg) give when errorDeg is -3?",
+      "correct": "-0.08",
+      "wrong": [
+        "+0.08",
+        "-3.0",
+        "+3.0"
+      ],
+      "explain": "copySign(a, b) means the size of a with the sign of b. So it's 0.08 pointed whichever way the error says: -0.08 here."
+    },
+    {
+      "q": "Why does turnPower() end with return -ccw; ?",
+      "correct": "Our math: + = counter-clockwise; Drivebase: + = clockwise",
+      "wrong": [
+        "The shooter is on the back of the robot, so every single turn has to be reversed",
+        "Negative power makes the motors brake instead of coast",
+        "Turning clockwise is always the shorter way around"
+      ],
+      "explain": "The field rule is + = counter-clockwise, but in Drivebase the right trigger (+) turns clockwise. Opposite rules, so we flip the sign once at the end."
+    },
+    {
+      "q": "You turn aiming on and the robot spins faster and faster and never settles. What's the likely bug?",
+      "correct": "The sign is flipped",
+      "wrong": [
+        "KD is too high",
+        "MIN_TURN is too big",
+        "The pose is unknown"
+      ],
+      "explain": "With the wrong sign, every correction pushes the robot further away. Touch a trigger to stop, then check return -ccw;"
+    },
+    {
+      "q": "The robot is at x = 3 inches and was aiming at the LEFT cell. Which cell does it aim at now?",
+      "correct": "Still the left cell",
+      "wrong": [
+        "The right cell",
+        "Neither, it stops aiming",
+        "The cell straight ahead"
+      ],
+      "explain": "x = 3 is inside the 6-inch dead zone, so the robot keeps the cell it had. Only past +6 does it switch to the right cell."
+    },
+    {
+      "q": "Why is there a 6-inch dead zone around x = 0?",
+      "correct": "So odometry wobble can't flip it between cells",
+      "wrong": [
+        "So the robot can't shoot from the field center",
+        "Because the Pinpoint can't measure x near 0",
+        "So the robot aims at the gap between the cells"
+      ],
+      "explain": "Near the middle, x jiggles a little. Without the dead zone, the robot could whip back and forth between the two cells."
+    },
+    {
+      "q": "TeleOp starts with no note from auto, so isPoseKnown() is false. What does turnPower() do?",
+      "correct": "Returns 0 and says to park at HOME and hold RB",
+      "wrong": [
+        "Guesses the start spot and aims from there",
+        "Spins slowly until the Pinpoint finds the hive",
+        "Uses the IMU heading and aims at the right cell"
+      ],
+      "explain": "Don't guess! A confident spin to the wrong place is worse than nothing. Holding RB at HOME tells the robot exactly where it is."
+    },
+    {
+      "q": "The telemetry says ON TARGET, but the shooter is clearly aimed at the wrong place entirely. What should you do?",
+      "correct": "Park at HOME and hold RB",
+      "wrong": [
+        "Raise KP so the robot turns harder toward the cell",
+        "Lower ON_TARGET_DEG to 0.5",
+        "Change SHOOTER_OFFSET_DEG to 90"
+      ],
+      "explain": "If the math says on target but the aim is way off, the robot's idea of where it is must be wrong. HOME resets it."
+    },
+    {
+      "q": "Drivebase now has two methods called driveFieldCentric(). How does Java know which one to run?",
+      "correct": "By the inputs: two arguments or three",
+      "wrong": [
+        "It runs the one written last",
+        "It runs both, one after the other",
+        "It picks one at random each loop"
+      ],
+      "explain": "That's overloading: same name, different inputs. driveFieldCentric(gamepad1, heading, turn) calls the version that takes our turn."
+    },
+    {
+      "q": "What do these lines do?\nif (gamepad1.left_stick_button && !previousL3) aiming = !aiming;\npreviousL3 = gamepad1.left_stick_button;",
+      "correct": "One click of L3 toggles aiming once",
+      "wrong": [
+        "Aiming is on only while L3 is held",
+        "Aiming flips every loop while L3 is held",
+        "L3 turns aiming on, a trigger turns it on too"
+      ],
+      "explain": "!previousL3 is edge detection: it only fires on the loop the button goes down. Click once, let go, keep driving."
+    },
+    {
+      "q": "Aiming is on and the driver touches the left trigger. What happens?",
+      "correct": "Aiming turns off and the driver turns",
+      "wrong": [
+        "Aiming switches to the left cell",
+        "The trigger is ignored until ON TARGET",
+        "The robot turns left, then re-aims"
+      ],
+      "explain": "Either trigger over 0.1 sets aiming = false, so the driver is never fighting the robot. Click L3 again to re-aim."
+    },
+    {
+      "q": "While strafing at full stick with aiming on, the aim trails by about 10 deg. Why?",
+      "correct": "Strafing and turning share the motors, so all scale down",
+      "wrong": [
+        "The Pinpoint can't measure the heading at all while the robot is strafing sideways",
+        "Aiming always pauses while the left stick is pushed at all",
+        "The dead zone stops the aim from updating at high speed"
+      ],
+      "explain": "Mecanum wheels have a top speed. Ease off the stick for a moment and it snaps back; shoot when it says ON TARGET."
+    },
+    {
+      "q": "Why can an auto call aim.targetHeading(x, y) for a shooting pose before the robot even gets there?",
+      "correct": "It's pure math: no motors, no sensors",
+      "wrong": [
+        "It reads the Pinpoint at that spot",
+        "It drives there first to measure it",
+        "It only works when the pose is known"
+      ],
+      "explain": "targetHeading() just uses x, y and the hive's numbers, so you can ask about any spot. It makes a great heading for a Pedro pose."
+    },
+    {
+      "q": "Why shouldn't you call turnPower() while a Pedro path is running in auto?",
+      "correct": "Both would set the same four motors",
+      "wrong": [
+        "turnPower() only works while one of the triggers is being held down",
+        "Pedro paths can't turn the robot while it is driving",
+        "The Pinpoint stops updating while a path is running"
+      ],
+      "explain": "Two bosses for the same motors means a fight. In auto, put targetHeading() in the pose and let Pedro do the turning."
+    }
+  ]
+}

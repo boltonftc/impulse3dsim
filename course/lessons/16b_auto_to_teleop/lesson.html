@@ -65,6 +65,13 @@ a name, <code>"autoPose"</code>, so TeleOp can find it.</p>
 
 <p>Open the follow loop. Right after the line <code>Pose p = follower.getPose();</code>, add the note:</p>
 
+<div class="blk blk-hint">
+  <div class="blk-head">Your loop doesn't have <code>Pose p = follower.getPose();</code>?</div>
+  <p>Older SimpleAutos don't. Then add that line yourself, as the first line inside <strong>each</strong>
+  <code>while (opModeIsActive() &amp;&amp; follower.isBusy())</code> loop, and put the note right below it. Every loop
+  that drives a path should leave a fresh note.</p>
+</div>
+
 <span class="act" data-action="open_file" data-arg="SimpleAuto.java|SimpleAuto : Run">&#9656; SimpleAuto.java : SimpleAuto : Run</span>
 
 <div class="blk blk-code">

@@ -270,6 +270,20 @@
       "reward": true
     },
     {
+      "id": "25_rear_aim",
+      "title": "Auto-Aim Without a Turret: Point the Whole Robot",
+      "tier": "specialized",
+      "requires": [
+        "rear_shooter"
+      ],
+      "code": false,
+      "html": true,
+      "folder": "25_rear_aim",
+      "description": "For robots with a fixed shooter on the BACK. Turn the robot's back to the hive cell: atan2 plus 180 degrees, wrapping the short way around, and a fast push-plus-brake (PD) controller that snaps around without wobbling. Click the left stick to aim while you keep driving and strafing; touch a trigger to take over. targetHeading() works in autos too. Needs Auto -> TeleOp: Keep Your Place. Score 10 of 12 to unlock the code.",
+      "quiz": true,
+      "reward": true
+    },
+    {
       "id": "22_power_brownouts",
       "title": "Power & Brownouts: Why Robots Suddenly Go Dead",
       "tier": "power",

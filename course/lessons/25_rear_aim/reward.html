@@ -1,0 +1,167 @@
+<p>Four pieces. It needs <code>setPose()</code>, <code>isPoseKnown()</code> and the HOME hold from <em>Auto &rarr; TeleOp: Keep Your Place</em>.</p>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 1. New file: <code>HiveAim.java</code></span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>package org.firstinspires.ftc.teamcode;
+
+/*
+ * ============================================================================
+ *  HiveAim  --  point the robot&#x27;s BACK (the shooter) at a hive cell
+ * ============================================================================
+ *
+ *  No turret on this robot: the shooter is bolted to the back, so the whole
+ *  robot is the turret. Aiming means turning the robot until its back faces
+ *  the cell, while the driver keeps driving and strafing.
+ *
+ *  Field coordinates (seen from YOUR drivers): (0, 0) is the field center,
+ *  +X is right, +Y is away from the drivers, distances in inches.
+ *  Angles: 0 = +X, counter-clockwise is +, so 90 = facing away from the drivers.
+ *
+ *     target cell     = the one on the same side of the field as the robot
+ *     target heading  = field angle to the cell + 180   (the shooter is on the back)
+ *     turn power      = push toward the target, brake on the way in
+ *
+ *  targetHeading() is pure math, so autos can use it too.
+ * ============================================================================
+ */
+public class HiveAim {
+
+    // The near hive&#x27;s two cells, in field inches (same numbers as the turret robot&#x27;s AutoAim).
+    private static final double LEFT_CELL_X  = -11.4;
+    private static final double RIGHT_CELL_X =  10.2;
+    private static final double CELL_Y       = -12.75;
+    private static final double DEAD_ZONE    = 6.0;     // inches each side of x = 0 where we keep the current cell
+
+    // The shooter points out the BACK of the robot, 180 degrees from the front.
+    // Shots always land a little to one side? Nudge this by a degree or two (e.g. 178).
+    private static final double SHOOTER_OFFSET_DEG = 180.0;
+
+    // TUNING: how hard and how fast the robot turns to aim.
+    private static final double KP = 0.04;          // turn power per degree off target (full power beyond 25 degrees)
+    private static final double KD = 0.004;         // brake: turn power per degree-per-second we&#x27;re already turning
+    private static final double MIN_TURN = 0.08;    // the smallest push that still turns the robot
+    private static final double ON_TARGET_DEG = 1.5;   // closer than this counts as aimed
+
+    private boolean aimingRight = true;             // the right cell is raised at the start of the match
+    private double errorDeg = Double.NaN;           // how far off we are (NaN = don&#x27;t know)
+    private String status = &quot;AIM: position unknown -- park at HOME, hold RB&quot;;
+
+    /**
+     * The heading (degrees, -180..180) that points the SHOOTER at the cell on our side.
+     * Pure math: no motors, no sensors. Autos can call it with any x and y.
+     */
+    public double targetHeading(double robotX, double robotY) {
+        // 0. Which cell? The one on our side. Inside the dead zone, keep the one we had.
+        if (robotX &gt; DEAD_ZONE)  aimingRight = true;
+        if (robotX &lt; -DEAD_ZONE) aimingRight = false;
+        double targetX = aimingRight ? RIGHT_CELL_X : LEFT_CELL_X;
+
+        // 1. The arrow from the robot to the cell, and 2. which way it points on the field.
+        double dx = targetX - robotX;
+        double dy = CELL_Y - robotY;
+        double fieldAngle = Math.toDegrees(Math.atan2(dy, dx));
+
+        // 3. Our FRONT must face the opposite way, so the BACK faces the cell.
+        return wrapDegrees(fieldAngle + SHOOTER_OFFSET_DEG);
+    }
+
+    /**
+     * Call every loop while aiming. Returns the turn power for Drivebase:
+     * + = clockwise (same as the right trigger), 0 when we&#x27;re on target.
+     */
+    public double turnPower(Localization localization) {
+        // Don&#x27;t guess! If we don&#x27;t know where we are, don&#x27;t turn.
+        if (!localization.isPoseKnown()) {
+            errorDeg = Double.NaN;
+            status = &quot;AIM: position unknown -- park at HOME, hold RB&quot;;
+            return 0.0;
+        }
+
+        // 4. How far do we still have to turn? (+ = counter-clockwise)
+        double target = targetHeading(localization.getXInches(), localization.getYInches());
+        errorDeg = wrapDegrees(target - localization.getHeadingDegrees());
+
+        // 5. Push toward the target, but brake if we&#x27;re already turning fast toward it.
+        double rate = localization.getTurnRateDegPerSec();             // + = counter-clockwise
+        if (Double.isNaN(rate)) rate = 0.0;
+        double ccw = KP * errorDeg - KD * rate;
+
+        // 6. Close enough: stop. Not close but too gentle to move: give it the minimum push.
+        if (Math.abs(errorDeg) &lt; ON_TARGET_DEG) {
+            ccw = 0.0;
+        } else if (Math.abs(ccw) &lt; MIN_TURN) {
+            ccw = Math.copySign(MIN_TURN, errorDeg);
+        }
+        ccw = Math.max(-1.0, Math.min(1.0, ccw));
+
+        status = String.format(&quot;AIM: %s cell  %s&quot;, aimingRight ? &quot;RIGHT&quot; : &quot;LEFT&quot;,
+                isOnTarget() ? &quot;ON TARGET&quot; : String.format(&quot;%.0f deg off&quot;, Math.abs(errorDeg)));
+
+        // 7. Drivebase turns clockwise for +, the opposite of our math, so flip the sign.
+        return -ccw;
+    }
+
+    /** True when the shooter is pointed at the cell (within ON_TARGET_DEG). */
+    public boolean isOnTarget() {
+        return !Double.isNaN(errorDeg) &amp;&amp; Math.abs(errorDeg) &lt; ON_TARGET_DEG;
+    }
+
+    public String getStatus() { return status; }
+
+    private static double wrapDegrees(double degrees) {
+        while (degrees &gt; 180)   degrees -= 360;
+        while (degrees &lt;= -180) degrees += 360;
+        return degrees;
+    }
+}</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 2. <code>Localization.java</code>: one import and one getter</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>import org.firstinspires.ftc.robotcore.external.navigation.UnnormalizedAngleUnit;   // with the other imports
+
+    // inside the class, next to getXInches() / getYInches():
+    /** How fast we&#x27;re turning, in degrees per second (+ = counter-clockwise). NaN if there&#x27;s no Pinpoint. */
+    public double getTurnRateDegPerSec() {
+        return pinpoint == null ? Double.NaN : pinpoint.getHeadingVelocity(UnnormalizedAngleUnit.DEGREES);
+    }</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 3. <code>Drivebase.java</code>: split <code>driveFieldCentric()</code> into two</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>    public void driveFieldCentric(Gamepad gamepad, double headingRadians) {
+        driveFieldCentric(gamepad, headingRadians, gamepad.right_trigger - gamepad.left_trigger);
+    }
+
+    /*
+     * The same drive, but the TURN comes from you instead of the triggers (+ = clockwise).
+     * Auto-aim uses this: the left stick still drives and strafes, the aim does the turning.
+     */
+    public void driveFieldCentric(Gamepad gamepad, double headingRadians, double turn) {
+        // Read the driver&#x27;s intent. Pushing the left stick UP gives a NEGATIVE y, so flip it
+        // so that &quot;stick up&quot; = &quot;drive forward&quot; = positive.
+        double drive  = -gamepad.left_stick_y;   // forward / backward
+        double strafe =  gamepad.left_stick_x;   // left / right (sideways)
+
+        // ... everything below stays EXACTLY as it was (field-centric rotate, mecanum mix, setPower).
+        //     The only change: the old &quot;double turn = gamepad.right_trigger - gamepad.left_trigger;&quot;
+        //     line is gone, because turn is now the method&#x27;s third input.</code></pre>
+</div>
+<p>If your <code>Drivebase</code> has more inside <code>driveFieldCentric()</code> (a slew limit or battery guard from <em>Fighting Brownouts</em>), keep all of it: just move it into the new three-input method and delete the old <code>turn = ...</code> line.</p>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 4a. <code>MecanumDrive.java</code>: right after <code>boolean homeDone = false;</code></span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>        boolean homeDone = false;                // (already there from Keep Your Place)
+        HiveAim aim = new HiveAim();             // auto-aim: click the left stick (L3) to turn it on/off
+        boolean aiming = false;
+        boolean previousL3 = false;</code></pre>
+</div>
+<div class="blk blk-code">
+  <div class="blk-head"><span>&#128275; 4b. <code>MecanumDrive.java</code>: replace <code>robot.drive.driveFieldCentric(gamepad1, heading);</code> in the loop with</span><span class="copybtn">&#10850; Copy</span></div>
+<pre><code>            // AUTO-AIM: click the left stick to turn it on or off. Touch either trigger and you&#x27;re
+            // turning again: aiming switches off. While it&#x27;s on, the left stick still drives and strafes.
+            if (gamepad1.left_stick_button &amp;&amp; !previousL3) aiming = !aiming;
+            previousL3 = gamepad1.left_stick_button;
+            if (gamepad1.left_trigger &gt; 0.1 || gamepad1.right_trigger &gt; 0.1) aiming = false;
+            double turn = aiming ? aim.turnPower(robot.localization)
+                                 : gamepad1.right_trigger - gamepad1.left_trigger;
+            robot.drive.driveFieldCentric(gamepad1, heading, turn);
+            telemetry.addLine(aiming ? aim.getStatus() : &quot;AIM: off (click the left stick)&quot;);</code></pre>
+</div>
+<p><strong>Then:</strong> in the simulator set <strong>Settings &rarr; robot tuning &rarr; shooter faces &rarr; BACK</strong> (it saves with your package), run an auto or hold RB at HOME, and click the left stick (keyboard <strong>Z</strong>). Tune on the real robot with the table in section 15, one number at a time.</p>

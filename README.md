@@ -115,6 +115,10 @@ The simulator itself is safe to use anywhere. **Deploy → Real Robot** is a
   and a Floodgate (`floodgate_current`), fit to logs from a real 312 RPM robot.
   Set each package's battery health (the charger's IR reading) under
   Settings > robot tuning.
+- Robots with a fixed shooter on the back: set Settings > robot tuning >
+  **shooter faces > BACK** (saved with the package) and the sim launches out of
+  the back. Keyboard **Z** is the left stick click (L3). If the robot's feeder
+  feeds on negative power, set **feeder direction > REVERSED**.
 
 The simulator, the deploy feature and the WiFi Bridge are provided **as-is,
 without warranty of any kind** — see the License below.
