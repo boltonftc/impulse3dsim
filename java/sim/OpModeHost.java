@@ -281,6 +281,15 @@ public class OpModeHost {
             current = op;
 
             final SimDrivetrain drive = new SimDrivetrain(fl, fr, bl, br);
+            // The team's drive gear ratio, if their PowerLogger declares one (WHEEL_TURNS_PER_MOTOR_TURN, e.g. 1.5 for a
+            // 24T motor pulley on a 16T wheel pulley). The simulated drive encoders then turn at MOTOR speed, exactly like
+            // the real robot, and the logger's own conversion gives back true wheel speed. No logger / no field: 1.0.
+            java.lang.reflect.Field gearField = null;
+            try {
+                String pkg = fqn.substring(0, fqn.lastIndexOf('.') + 1);
+                gearField = loader.loadClass(pkg + "PowerLogger").getField("WHEEL_TURNS_PER_MOTOR_TURN");
+            } catch (Throwable ignored) { }
+            final java.lang.reflect.Field wheelPerMotor = gearField;
             running = true;
             op.internalStart();   // worker runs runOpMode() up to waitForStart()
             System.out.println("HOST_INIT[" + slot + "] op=" + fqn);
@@ -331,11 +340,13 @@ public class OpModeHost {
                             Math.max(Math.abs(feederMotor.getEffectivePower()), Math.abs(feeder.getEffectivePower())),
                             simDriveScale(s), simBatteryMohm(s));
                     power(s, power.batteryVolts(), power.totalAmps(), power.isBrownedOut() ? 1 : 0, power.brownoutCount());
-                    // drive encoders: goBILDA 5203 = 537.7 ticks per motor turn on a 104 mm wheel, read as if the
-                    // motor drives the wheel directly (PowerLogger's default WHEEL_TURNS_PER_MOTOR_TURN = 1.0), so
-                    // logged wheel speeds match the robot's real surface speed whatever the drive speed setting is.
+                    // drive encoders: goBILDA 5203 = 537.7 ticks per motor turn on a 104 mm wheel. If the team's
+                    // PowerLogger says the wheel turns N times per motor turn (a pulley ratio), the MOTOR shaft turns
+                    // 1/N as fast as the wheel -- just like on the real robot -- and the logger multiplies by N again.
                     // The left motors turn backwards to roll forward (mirror image), so their shafts read negative.
-                    double tpi = 537.7 / (Math.PI * (104.0 / 25.4));
+                    double gear = 1.0;
+                    if (wheelPerMotor != null) { try { gear = wheelPerMotor.getDouble(null); } catch (Throwable ignored) { } }
+                    double tpi = 537.7 / (Math.PI * (104.0 / 25.4)) / (gear > 0.1 ? gear : 1.0);
                     fl.simReportShaftVelocity(-power.wheelInPerSec(0) * tpi);
                     fr.simReportShaftVelocity( power.wheelInPerSec(1) * tpi);
                     bl.simReportShaftVelocity(-power.wheelInPerSec(2) * tpi);
