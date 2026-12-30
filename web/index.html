@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.72';
+    window.APP_VERSION = '2.8.73';
     // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
     // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
     // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
@@ -1203,7 +1203,7 @@
         <span><button id="tun-reset" title="Back to the simulator's defaults">Defaults</button></span>
       </span>
     </div>
-    <div style="font-size:.72rem;color:#9fb3d1">Free view: drag to orbit · wheel to zoom · middle/Shift-drag to pan &nbsp;·&nbsp; <kbd>W/A/S/D</kbd> drive+strafe &nbsp;<kbd>Q/E</kbd> turn &nbsp;<kbd>Z</kbd> left-stick click &nbsp;<kbd>Space</kbd> auto/manual</div>
+    <div style="font-size:.72rem;color:#9fb3d1">Overhead: wheel to zoom · middle/Shift-drag to pan &nbsp;·&nbsp; Free view: drag to orbit · wheel to zoom · middle/Shift-drag to pan &nbsp;·&nbsp; <kbd>W/A/S/D</kbd> drive+strafe &nbsp;<kbd>Q/E</kbd> turn &nbsp;<kbd>Z</kbd> left-stick click &nbsp;<kbd>Space</kbd> auto/manual</div>
   </div>
 
   <!-- VIEWS: clean camera-view picker (Apple-style segmented cards) -->
@@ -1216,6 +1216,7 @@
       <button class="viewcard" data-cam="fpv"><span class="vi">👁️</span><span class="vl">FPV</span></button>
       <button class="viewcard" data-cam="free"><span class="vi">🖐️</span><span class="vl">Free</span></button>
     </div>
+    <div class="viewhint">Overhead — scroll to zoom · press the wheel (or Shift) and drag to pan · pick Overhead again to reset</div>
     <div class="viewhint">Free view — drag to orbit · scroll to zoom · middle or Shift-drag to pan</div>
   </div>
 
@@ -3453,6 +3454,7 @@
     const CAM_MODES = ['overhead','driver','chase','fpv','free'];
     let camMode = 'driver';
     const orbit = { target: new THREE.Vector3(0, 0.05, 0), radius: HALF * 2.2, theta: 0.0, phi: 0.62 };
+    const overhead = { x: 0, z: 0, zoom: 1 };   // where the overhead view is centered on the field, and how far it is zoomed in
     const _cq = new THREE.Quaternion(), _cfwd = new THREE.Vector3();
     function robotPose(){
       const t = robot.translation(), r = robot.rotation();
@@ -3462,11 +3464,14 @@
     }
     function updateCamera(){
       cam.up.set(0, 1, 0);
+      // overhead zooms the lens instead of flying down, so zooming in over the HIVE can't put the camera inside it
+      const zoom = camMode === 'overhead' && !ceremonyCamActive ? overhead.zoom : 1;
+      if (cam.zoom !== zoom){ cam.zoom = zoom; cam.updateProjectionMatrix(); }
       if (ceremonyCamActive){ cam.position.copy(ceremonyCamPos); cam.lookAt(ceremonyCamLook); return; }
       if (camMode === 'overhead'){
         const vfov = cam.fov * Math.PI/180, need = HALF * 1.35;
         const H = Math.max(need, need/(cam.aspect || 1)) / Math.tan(vfov/2);
-        cam.position.set(0, H, H*0.12); cam.lookAt(0, 0, 0);
+        cam.position.set(overhead.x, H, overhead.z + H*0.12); cam.lookAt(overhead.x, 0, overhead.z);
       } else if (camMode === 'driver'){
         cam.position.set(0, 1.65, HALF + 1.5); cam.lookAt(0, 0.10, 0);   // pulled back so the near wall/robot stays in frame
       } else if (camMode === 'chase'){
@@ -3533,7 +3538,45 @@
         updateCamera();
       }, { passive: false });
     })();
-    document.querySelectorAll('#camsel button').forEach(b => b.addEventListener('click', () => setCam(b.dataset.cam)));
+    // overhead mouse control: wheel = zoom toward the pointer, middle/Shift-drag = pan. The spot on the floor under the
+    // pointer stays under it, for both. Picking Overhead in the VIEW menu again puts the whole field back in view.
+    (function(){
+      const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), ndc = new THREE.Vector2();
+      let grab = null;                                   // floor point being dragged
+      const floorAt = e => {
+        const b = canvas.getBoundingClientRect();
+        ndc.set((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2);
+        cam.updateMatrixWorld(); ray.setFromCamera(ndc, cam);
+        return ray.ray.intersectPlane(floor, new THREE.Vector3());
+      };
+      const keepUnder = (p, e) => {                      // slide the view so floor point p sits under the pointer
+        const q = p && floorAt(e); if (!q) return;
+        const lim = v => Math.max(-HALF, Math.min(HALF, v));
+        overhead.x = lim(overhead.x + p.x - q.x); overhead.z = lim(overhead.z + p.z - q.z);
+        updateCamera();
+      };
+      const on = () => camMode === 'overhead' && !ceremonyCamActive;
+      canvas.addEventListener('mousedown', e => { if (e.button === 1) e.preventDefault(); });   // no browser auto-scroll
+      canvas.addEventListener('pointerdown', e => {
+        if (!on() || !(e.button === 1 || (e.button === 0 && e.shiftKey))) return;
+        if (e.button === 0 && waypointHitTest && waypointHitTest(e)) return;
+        grab = floorAt(e); try { canvas.setPointerCapture(e.pointerId); } catch(err){}
+      });
+      canvas.addEventListener('pointermove', e => { if (grab && on()) keepUnder(grab, e); });
+      const end = () => { grab = null; };
+      canvas.addEventListener('pointerup', end); canvas.addEventListener('pointercancel', end);
+      canvas.addEventListener('wheel', e => {
+        if (!on()) return;
+        e.preventDefault();
+        const dy = Math.max(-120, Math.min(120, e.deltaY * (e.deltaMode === 1 ? 33 : 1))), p = floorAt(e);
+        overhead.zoom = Math.max(0.6, Math.min(8, overhead.zoom * Math.exp(-dy * 0.0012)));
+        updateCamera(); keepUnder(p, e);
+      }, { passive: false });
+    })();
+    document.querySelectorAll('#camsel button').forEach(b => b.addEventListener('click', () => {
+      if (b.dataset.cam === 'overhead') Object.assign(overhead, { x: 0, z: 0, zoom: 1 });
+      setCam(b.dataset.cam);
+    }));
     let savedCam = 'driver'; try { savedCam = localStorage.getItem('impulse.cam.v2') || 'driver'; } catch(e){}
 
     function resize() {
