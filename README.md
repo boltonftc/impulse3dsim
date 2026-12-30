@@ -119,6 +119,13 @@ The simulator itself is safe to use anywhere. **Deploy → Real Robot** is a
   **shooter faces > BACK** (saved with the package) and the sim launches out of
   the back. Keyboard **Z** is the left stick click (L3). If the robot's feeder
   feeds on negative power, set **feeder direction > REVERSED**.
+- **Match my robot** (Settings > robot tuning) reads PowerLogger CSVs from your real
+  robot and sets drive speed, acceleration, strafe speed and turn speed to match.
+  Best data: a few full-stick launches, long straight runs, full strafes and spins.
+- **AI opponent**: pick Rookie, Solid, States or Worlds next to *opponent* in Match
+  Play (or Settings > players > VS AI). It plays blue in matches, and in practice
+  whenever your OpMode runs. It starts touching its wall (G304) and stays on its own
+  half in AUTO (G402). The sim has no referee, so it does not call PINS.
 
 The simulator, the deploy feature and the WiFi Bridge are provided **as-is,
 without warranty of any kind** — see the License below.

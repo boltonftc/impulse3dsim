@@ -67,7 +67,8 @@ CodeMirror (vendor/codemirror.bundle.js) - MIT License - https://codemirror.net/
 
 --------------------------------------------------------------------------------
 ftc-biobuzz-sim - https://github.com/caryden/ftc-biobuzz-sim
-The FLOWER stack model in index.html is adapted from it.
+The FLOWER stack model in index.html, and the path planner and path follower in
+js/ai-opponent.js, are adapted from it.
 --------------------------------------------------------------------------------
 
 MIT License

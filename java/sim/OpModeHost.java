@@ -58,6 +58,8 @@ public class OpModeHost {
     // JS -> Java robot tuning for the power model: drive speed (= gear ratio) and battery internal resistance (milliohm).
     static native double simDriveScale(int slot);
     static native double simBatteryMohm(int slot);
+    static native double simStrafeScale(int slot);   // real strafe / wheel-perfect strafe
+    static native double simTurnScale(int slot);     // real spin / wheel-perfect spin
     // Java -> JS battery state for the Driver Hub header and the brownout banner (brownout: 1 while the hubs are resetting).
     static native void power(int slot, double volts, double amps, int brownout, int brownouts);
     // Java -> JS the power logs PowerLogger left on the sim's disk: "name|bytes|epochMs" joined by ';' (GET LOGS > Simulator).
@@ -335,7 +337,7 @@ public class OpModeHost {
                     double rightIn = vZ * Math.sin(yaw) - vX * Math.cos(yaw);
                     double shooterRpm = shooter.getVelocity() / 28.0 * 60.0;
                     power.update(dt, new double[] { -fl.getEffectivePower(), fr.getEffectivePower(), -bl.getEffectivePower(), br.getEffectivePower() },
-                            fwdIn, rightIn, -simYawRate(s),
+                            fwdIn, rightIn / Math.max(0.3, simStrafeScale(s)), -simYawRate(s) / Math.max(0.3, simTurnScale(s)),
                             Math.max(0, shooter.getEffectivePower()), shooterRpm, intake.getEffectivePower(),
                             Math.max(Math.abs(feederMotor.getEffectivePower()), Math.abs(feeder.getEffectivePower())),
                             simDriveScale(s), simBatteryMohm(s));
