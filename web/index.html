@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.70';
+    window.APP_VERSION = '2.8.71';
     // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
     // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
     // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
@@ -3349,7 +3349,11 @@
     // only actually begin play once BOTH the fixed-length ceremony AND the (variable-length) compile
     // have finished -- whichever is slower gates the other
     function maybeBeginPlay(){
-      if (match.arming && match.pending && match.pending.size === 0 && match.ceremonyDone) beginPlay();
+      if (!(match.arming && match.pending && match.pending.size === 0 && match.ceremonyDone)) return;
+      // Java reports INIT before the auto's own setup code has run. Give it a moment to declare its start pose, or START
+      // would beat it and the robot would never be put on its start spot. (An auto that never declares one waits 4 s.)
+      if (participants().some(a => !a.bot && a.runType === 'auto' && !a.placed && performance.now() - (a.initT || 0) < 4000)) { setTimeout(maybeBeginPlay, 150); return; }
+      beginPlay();
     }
     function allSpotsOff(){
       if (goRedSpot) goRedSpot.intensity = 0;
@@ -4526,14 +4530,15 @@
     }
     function Java_sim_OpModeHost_status(lib, slot, code, msg){
       const a = sel(slot); a.calls++;
-      const prevCode = a.lastCode;
+      const prevCode = a.lastCode, warmupOnly = !a.placeOk;   // read before pumpInits() below starts the next compile
       a.lastCode = code;
       if (code >= 2) a.warmed = true;   // any completed compile means this parser is now warm
       if (code === 2 && a.autoStart) { a.autoStart = false; opStartOn(a); }
       if ((code === 2 || code === 5) && initInProgress === a) { initInProgress = null; pumpInits(); }
       // match arming: begin play once every participating alliance has reported INIT (2)
-      if (a.matchArm && match.arming && match.pending) {
-        if (code === 2) { match.pending.delete(a); maybeBeginPlay(); }
+      // (the silent warm-up compile after page load also reports INIT -- that isn't the match's robot code)
+      if (a.matchArm && match.arming && match.pending && !warmupOnly) {
+        if (code === 2) { a.initT = performance.now(); match.pending.delete(a); maybeBeginPlay(); }
         else if (code === 5) { a.matchArm = false; match.pending.delete(a); if (match.pending.size === 0) abortMatch(); }
       }
       const st = document.getElementById(a.hub.opstate);
