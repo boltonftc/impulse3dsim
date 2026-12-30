@@ -21,7 +21,7 @@
   <link rel="apple-touch-icon" href="assets/icon-192.png">
   <script>
     // Single source of truth for the app version (shown in the top bar, used for the SW cache name).
-    window.APP_VERSION = '2.8.73';
+    window.APP_VERSION = '2.8.74';
     // A clock that never stands still. The browser rounds performance.now() (0.1 ms when the page is not
     // cross-origin isolated, e.g. on GitHub Pages), and the in-browser Java's System.nanoTime() reads it --
     // so two reads can return the SAME time. Real robot code assumes time always moves: Pedro's PIDF divides
@@ -183,8 +183,16 @@
     #panel-capture #cap-list .cap-row.cap-sel{background:#164e63aa;box-shadow:inset 0 0 0 1px #38bdf8}   /* selected in the field */
     #panel-capture #cap-list .cap-del{float:right;width:18px;height:18px;margin:1px 0 0 4px;padding:0;line-height:16px;border-radius:50%;
         border:1px solid #475569;background:#1e293b;color:#94a3b8;font:700 12px/16px system-ui,sans-serif;cursor:pointer}
+    #panel-capture #cap-list .cap-go{float:right;height:18px;margin:1px 0 0 4px;padding:0 7px;line-height:16px;border-radius:9px;font-size:.62rem;font-weight:700;letter-spacing:.03em;cursor:pointer;
+      background:#1d4ed8;color:#eff6ff;border:1px solid #60a5fa}
+    #panel-capture #cap-list .cap-go:hover{background:#2563eb}
+    #panel-capture #cap-list .cap-go.empty{background:transparent;color:#93c5fd}
+    #panel-capture #cap-list .cap-go.unsaved{background:transparent;color:#94a3b8;border-color:#475569}
+    #panel-capture #cap-next{font-size:.72rem;color:#fde047;margin:4px 0}
+    #panel-capture #cap-next[hidden]{display:none}
+    #panel-capture #cap-undo:not([hidden]) ~ #cap-next:not([hidden]) ~ #cap-list{max-height:max(100px,min(180px,calc(100vh - 565px)))}   /* short screens: keep Help below the top bar */
     #panel-capture #cap-list .cap-del:hover{background:#7f1d1d;border-color:#f87171;color:#fee2e2}
-    #panel-capture #cap-undo{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;color:#fca5a5;margin:4px 0}
+    #panel-capture #cap-undo{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:.75rem;color:#cfe0f7;margin:4px 0}
     #panel-capture #cap-undo[hidden]{display:none}
     #panel-capture #cap-undo .capbtn{padding:3px 10px;font-size:.72rem}
     /* Help sits top-right, same button styling as the rest */
@@ -1385,6 +1393,7 @@
       </div>
 
       <div id="cap-undo" hidden><span></span> <button type="button" id="cap-undo-btn" class="capbtn">Undo</button></div>
+      <div id="cap-next" hidden></div>
       <div id="cap-list"></div>
     </div>
     <div id="tab-capture" class="edgetab captab" data-panel="capture">CAPTURE</div>
@@ -1412,12 +1421,16 @@
            <kbd>Delete</kbd>. The path closes up around it: the leg into the next pose uses that pose's speed, and button
            presses that were next to a deleted pose move to the pose before it. Deleting the only pose between two button
            presses makes those presses happen back to back. The Start can't be deleted. <kbd>Ctrl</kbd>+<kbd>Z</kbd> (or
-           <b>Undo</b>) puts the last deleted item back. If a deleted button press had your code in it, you're asked first,
-           and Save lists that code as removed.</p>
+           <b>Undo</b>) steps back through your last 30 changes. You're asked first if deleting would remove your code or make
+           it run at a different pose.</p>
 
         <h4>2 · Mark actions</h4>
         <p>Press <kbd>1</kbd>/<kbd>2</kbd>/<kbd>3</kbd>/<kbd>4</kbd> (or controller <kbd>A</kbd>/<kbd>B</kbd>/<kbd>X</kbd>/<kbd>Y</kbd>)
-           to mark an action. Each action ends the current path chain and starts a new one.</p>
+           to mark an action. Each action ends the current path chain and starts a new one, so the robot <b>stops</b> there.
+           To add one in the middle, click a pose first: the press goes at that pose. With nothing selected
+           (<kbd>Esc</kbd>), it goes at the end.</p>
+        <p><b>GO2CODE</b> on a button's row opens that press's code in the editor. A new press isn't in the file until you
+           Save Capture. An outlined GO2CODE means there's no code there yet.</p>
         <div class="cap-note"><b>A button press only inserts a labelled code comment</b> — it does <em>not</em> make the
            robot do anything on its own. You are responsible for writing the actual code (for example
            <code>robot.dumper.dump();</code>) inside that action's markers.</div>
@@ -5155,8 +5168,13 @@
       if (open){ for (const id of Object.keys(EDGE)) setEdge(id, false); closeSheets(); }
     }
 
+    let pitReturn = null;   // GO2CODE: what to show again when the Pit is closed
     function togglePanel(id){
-      if (id === 'pit')     { showPit(); return; }
+      if (id === 'pit')     {
+        showPit();
+        if (pitReturn && !document.getElementById('tab-pit').classList.contains('active')){ const back = pitReturn; pitReturn = null; back(); }
+        return;
+      }
       if (id in SHEET){
         const el = document.getElementById(SHEET[id]);
         const open = !el.classList.contains('open');
@@ -7455,8 +7473,18 @@
           row.classList.toggle('cap-sel', on);
           if (on && scroll) row.scrollIntoView({ block: 'nearest' });
         }
+        showNextPress();
       }
       function selectEntry(id, scroll) { selectedId = id; applySelection(scroll); }
+      // "pose 3" / "the start", as numbered in the list
+      function waypointName(list, e) { return !e ? 'the start' : e.type === 'init' ? 'the start' : 'pose ' + (list.filter(x => x.type === 'pose').indexOf(e) + 1); }
+      const waypointBefore = (list, i) => { for (let j = i; j >= 0; j--) if (isWaypoint(list[j])) return list[j]; return null; };
+      function showNextPress() {   // say where the next button press will go whenever that isn't simply the end
+        const n = document.getElementById('cap-next'); if (!n) return;
+        const i = captureMode ? entries.findIndex(e => e.id === selectedId) : -1;
+        n.hidden = i < 0;
+        if (i >= 0) n.textContent = 'Next button press goes at ' + waypointName(entries, waypointBefore(entries, i)) + ' (Esc = at the end)';
+      }
       // bring the selection ring to life: a ~1 s breathing pulse between bright yellow and amber, swelling slightly
       const PULSE_A = new THREE.Color(0xfff27a), PULSE_B = new THREE.Color(0xf59e0b);
       function pulseSelection(now) {
@@ -7572,8 +7600,8 @@
         const a = wp[leg], b = wp[leg + 1];
         if (!a || !b || !pathCurve) return null;
         const p = pathCurve.getPoint(t);
+        remember('Added a pose.');
         const entry = { id: nextId++, uid: newUid(), type: 'pose', sx: p.x, sz: p.z, yaw: wrapRad(a.yaw + wrapRad(b.yaw - a.yaw) / 2) };
-        forgetUndo();
         if (b.speed != null) entry.speed = b.speed;
         entries.splice(entries.indexOf(b), 0, entry);   // right before b: after any button press that ends a's chain
         createPoseVisual(entry);
@@ -7626,7 +7654,7 @@
 
       function clearAll() {
         entries = []; nextId = 1; selectedId = null;
-        lastDelete = null; showUndo('');
+        forgetHistory();
         loadedFrom = null; loadedSpeed = null;   // a fresh capture is no longer "the file we loaded"
         for (const rec of poseObjs.values()) {
           capGroup.remove(rec.mesh); capGroup.remove(rec.rotArrowA); capGroup.remove(rec.rotArrowB);
@@ -7637,22 +7665,39 @@
         renderCapList();
       }
 
+      // A new pose always goes at the end. It also clears the selection: otherwise a pose clicked earlier would quietly
+      // catch the next button press of someone who is recording.
       function recordPose() {
-        forgetUndo();
+        remember('Added pose ' + (entries.filter(e => e.type === 'pose').length + 1) + '.');
         const r = currentRobotPose();
         const entry = { id: nextId++, uid: newUid(), type: 'pose', sx: r.sx, sz: r.sz, yaw: r.yaw };
         entries.push(entry);
+        selectedId = null;
         createPoseVisual(entry);
         rebuildPath();
         renderCapList();
       }
+      // Where a button press goes: pose/start selected -> after that pose and any presses already there; press selected ->
+      // right after that press; nothing selected -> the end.
+      function pressIndex(list, selId) {
+        let i = list.findIndex(e => e.id === selId);
+        if (i < 0) return list.length;
+        if (isWaypoint(list[i])) while (i + 1 < list.length && list[i + 1].type === 'action') i++;
+        return i + 1;
+      }
       function recordAction(label) {
-        forgetUndo();
-        let anchorId = null;
-        for (let i = entries.length - 1; i >= 0; i--) if (entries[i].type === 'pose') { anchorId = entries[i].id; break; }
-        entries.push({ id: nextId++, uid: newUid(), type: 'action', action: label, anchorId, code: null });
-        rebuildActionBadges();
+        const at = pressIndex(entries, selectedId), wp = waypointBefore(entries, at - 1);
+        const entry = { id: nextId++, uid: newUid(), type: 'action', action: label, anchorId: wp ? wp.id : null, code: null };
+        const next = entries.slice(); next.splice(at, 0, entry);
+        const moved = blockMoves(entries, next), stops = wp && !stopsAt(entries, wp) && stopsAt(next, wp);
+        remember('Added ' + label + ' at ' + waypointName(entries, wp) + '.' + (stops ? ' The robot now stops there.' : '')
+          + (moved.length ? ' \u26a0 Your STUDENT-CODE "' + moved[0].first.slice(0, 40) + '" now runs ' + placeName(moved[0].to, next) + ', not ' + placeName(moved[0].from, next) + '.' : ''));
+        entries = next;
+        const sel = entries.find(e => e.id === selectedId);
+        if (sel && sel.type === 'action') selectedId = entry.id;   // so a run of presses stays in the order pressed
+        rebuildPath();
         renderCapList();
+        const row = document.querySelector('#cap-list .cap-row[data-id="' + entry.id + '"]'); if (row) row.scrollIntoView({ block: 'nearest' });
       }
 
       // ---- drag to move (pose disc) or re-aim (heading handle); locked to the floor plane ----
@@ -7690,13 +7735,14 @@
           // not a pose: an action badge still selects (badges aren't draggable)
           const bh = raycaster.intersectObjects([...actionObjs.values()], false)[0];
           if (bh) selectEntry(bh.object.userData.id, true);
+          else if (selectedId != null && camMode !== 'free' && !e.shiftKey) selectEntry(null);   // empty floor: nothing selected
           return;
         }
         if (hit.userData.kind === 'split') {
           // insert a pose on that leg and start dragging it straight away (click = drop it at the midpoint)
           const ne = insertPoseOnLeg(hit.userData.leg, hit.userData.t);
           if (!ne) return;
-          dragState = { id: ne.id, kind: 'pose' };
+          dragState = { id: ne.id, kind: 'pose', fresh: true };   // adding and placing it is one undo step
           try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
           e.stopPropagation();
           return;
@@ -7710,6 +7756,7 @@
         if (!dragState) return;
         const pt = planeHit(e); if (!pt) return;
         const entry = entries.find(x => x.id === dragState.id && isWaypoint(x)); if (!entry) return;
+        if (!dragState.saved) { dragState.saved = true; if (!dragState.fresh) remember((dragState.kind === 'pose' ? 'Moved ' : 'Turned ') + waypointName(entries, entry) + '.'); }
         if (dragState.kind === 'pose') {
           entry.sx = pt.x; entry.sz = pt.z;
         } else {
@@ -7728,28 +7775,26 @@
       canvas.addEventListener('pointercancel', endDrag);
 
       // ---- input edge-detection: own rAF poll, independent of the physics/render loop ----
-      let prevC = false, prevLb = false;
+      let prevLb = false;
       const prevFace = [false, false, false, false];
       const faceKeys = ['1', '2', '3', '4'], faceLabels = ['A', 'B', 'X', 'Y'];
+      const taps = new Set();   // keys pressed since the last poll: reading only what is held right now misses a quick tap on a slow frame
+      window.addEventListener('keydown', e => {
+        if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || typingIn(e.target)) return;
+        if (captureMode) taps.add(e.key.toLowerCase());
+      });
+      const capOverlayOpen = () => [...document.querySelectorAll('.cap-help-overlay')].some(o => !o.hidden);
       function poll(now) {
         pulseSelection(now || performance.now());
-        if (captureMode) {
-          const cNow = !!keys['c'];
-          if (cNow && !prevC) recordPose();
-          prevC = cNow;
-
-          const gp = navigator.getGamepads && navigator.getGamepads()[0];
-          const lbNow = !!(gp && gp.buttons[4] && gp.buttons[4].pressed);   // left bumper (LT is used to turn the robot)
-          if (lbNow && !prevLb) recordPose();
-          prevLb = lbNow;
-
-          for (let i = 0; i < 4; i++) {
-            const btn = gp && gp.buttons[i];
-            const now = !!keys[faceKeys[i]] || !!(btn && btn.pressed);
-            if (now && !prevFace[i]) recordAction(faceLabels[i]);
-            prevFace[i] = now;
-          }
+        const gp = navigator.getGamepads && navigator.getGamepads()[0];
+        const lbNow = !!(gp && gp.buttons[4] && gp.buttons[4].pressed);   // left bumper (LT is used to turn the robot)
+        const face = faceKeys.map((k, i) => !!(gp && gp.buttons[i] && gp.buttons[i].pressed));
+        // not while a question is on screen or the Pit covers the field
+        if (captureMode && !document.body.classList.contains('pit-open') && !capOverlayOpen()) {
+          if (taps.has('c') || (lbNow && !prevLb)) recordPose();
+          for (let i = 0; i < 4; i++) if (taps.has(faceKeys[i]) || (face[i] && !prevFace[i])) recordAction(faceLabels[i]);
         }
+        taps.clear(); prevLb = lbNow; face.forEach((v, i) => { prevFace[i] = v; });
         requestAnimationFrame(poll);
       }
       requestAnimationFrame(poll);
@@ -7757,9 +7802,15 @@
       // ---- list UI: editable x/y/h per pose, synced both ways with the 3D markers ----
       const inputStyle = 'width:50px;background:#0b1220;color:#e2e8f0;border:1px solid #334155;border-radius:3px';
       const delBtn = title => ' <button type="button" class="cap-del" title="' + title + ' (Delete key; Ctrl+Z undoes)" aria-label="' + title + '">×</button>';
+      const goBtn = (e, live) => {
+        const c = pressCode(live, e), state = !c.inFile ? 'unsaved' : c.code || c.after.length ? '' : 'empty';
+        const tip = !c.inFile ? 'Not in the file yet: click Save Capture first' : state ? 'No code here yet: open the editor where it goes' : 'Open this press\'s code in the editor';
+        return ' <button type="button" class="cap-go ' + state + '" title="' + tip + '">GO2CODE</button>';
+      };
       function renderCapList() {
         const el = document.getElementById('cap-list'); if (!el) return;
         let html = '', poseIndex = 0;
+        const live = liveCapture();
         for (const e of entries) {
           if (e.type === 'init') {
             const f = toFtc(e.sx, e.sz, e.yaw);
@@ -7776,73 +7827,220 @@
               + '" style="' + inputStyle + '">° spd=<input class="cap-s" type="number" min="0.05" max="1" step="0.05" placeholder="' + speedLit(capDefaultSpeed()) + '" title="Speed (max power, 0.05-1.0) of the leg arriving at this pose. Grey = the Default speed; type a number to give this leg its own, clear it to go back to the default." value="'
               + (e.speed != null ? speedLit(e.speed) : '') + '" style="' + inputStyle + ';width:44px">' + delBtn('Delete pose ' + poseIndex) + '</div>';
           } else {
-            html += '<div class="cap-row" data-id="' + e.id + '" style="margin:3px 0;color:#fbbf6a">— button ' + e.action + ' —' + delBtn('Delete button ' + e.action + ' press') + '</div>';
+            html += '<div class="cap-row" data-id="' + e.id + '" style="margin:3px 0;color:#fbbf6a">— button ' + e.action + ' —' + goBtn(e, live) + delBtn('Delete button ' + e.action + ' press') + '</div>';
           }
         }
         el.innerHTML = html || '<span style="opacity:.6">no captures yet</span>';
         applySelection(false);
       }
       const capListEl = document.getElementById('cap-list');
-      // ---- delete a pose / button press (× in its row, or the Delete key on the selection); one-level undo ----
-      let lastDelete = null;   // { removed, index, reanchored } -- enough to put it back
+      // ---- the capture's file as it is RIGHT NOW (including edits still in the editor), so nothing here works from old code ----
+      function liveCapture() {
+        const p = curPkg(), f = loadedFrom;
+        if (!p || !f || typeof p.files[f] !== 'string') return null;
+        const src = (editorFile === f && p.active === f ? CM.getDoc(editor) : p.files[f]).replace(/\r\n?/g, '\n');
+        const parsed = parseCapturedJava(src);
+        return parsed.ok ? { file: f, src, parsed } : { file: f, src, reason: parsed.reason };
+      }
+      // the student's lines in an action's code: '' when it is still just the placeholder comments
+      function realCode(e, code) {
+        const blank = new Set(actionPlaceholder(e.action).map(l => l.trim()));
+        return (code || '').split('\n').some(l => l.trim() && !blank.has(l.trim())) ? code.replace(/^\n+|\s+$/g, '') : '';
+      }
+      // what belongs to one press: its own code, plus any STUDENT-CODE blocks directly below it
+      function pressCode(live, e) {
+        const it = live && live.parsed && live.parsed.entries.find(x => x.type === 'action' && x.uid === e.uid);
+        if (!it) return { inFile: false, code: realCode(e, e.code), after: [] };
+        const lines = live.src.split('\n');
+        const uidOfLine = l => (l.match(/\bid=([A-Za-z0-9_]+)/) || [])[1] || 's' + (l.match(/seq=(\d+)/) || [])[1];
+        const at = lines.findIndex(l => CAP_ACTION_RE.test(l) && uidOfLine(l) === e.uid);
+        let end = at; while (end < lines.length && !CAP_ACTION_END_RE.test(lines[end])) end++;
+        const after = [];
+        for (let i = end + 1; i < lines.length; i++) {
+          if (!lines[i].trim()) continue;
+          if (!STUDENT_BEGIN.test(lines[i])) break;
+          const from = i; while (i < lines.length && !STUDENT_END.test(lines[i])) i++;
+          after.push({ from, to: i });
+        }
+        return { inFile: true, code: realCode(e, it.code), after, at, end, lines };
+      }
+      function goToCode(id) {
+        const e = entries.find(x => x.id === id && x.type === 'action'); if (!e) return;
+        const live = liveCapture(), c = pressCode(live, e);
+        if (!c.inFile) {
+          showUndo(live && live.reason ? 'Can\'t find this press in ' + live.file + ': ' + live.reason
+            : 'Button ' + e.action + ' isn\'t in the file yet. Click Save Capture, then GO2CODE.');
+          return;
+        }
+        // an empty press with a STUDENT-CODE block below it: the block is the code they are looking for
+        const block = !c.code && c.after[0], first = (block ? block.from : c.at) + 1, last = block ? block.to : c.end;
+        let line = first; while (line < last && !c.lines[line].trim()) line++;
+        openFileByName(live.file); showPit(true);
+        pitReturn = () => { setEdge('capture', true); renderCapList(); };
+        requestAnimationFrame(() => {
+          const pos = n => { const doc = CM.getDoc(editor).split('\n'); let k = 0; for (let i = 0; i < n; i++) k += doc[i].length + 1; return k; };
+          try {
+            CM.revealPos(editor, pos(line));
+            const doc = CM.getDoc(editor).split('\n'); editor.dispatch({ selection: { anchor: pos(line) + doc[line].length },   // a cursor, not a selection: typing must not replace their line
+              effects: editor.constructor.scrollIntoView(pos(line), { y: 'start', yMargin: 70 }) });   // near the top, so the code below it shows
+          } catch (err) { console.warn('GO2CODE: ' + err); }
+        });
+      }
+
+      // ---- where does each piece of student code run? ----
+      // Reads a saved (or about-to-be-saved) file top to bottom: "at:<pose>" once the robot has stopped there, "to:<pose>"
+      // inside the loop that drives there. Comparing two versions shows which code a change would quietly move.
+      function codePlaces(text) {
+        const out = [], uidOfVar = new Map(), chainEnd = new Map();
+        let place = 'class', chain = null, startUid = null, poseUid = null;
+        const lines = text.split('\n');
+        for (let i = 0; i < lines.length; i++) {
+          const l = lines[i]; let m;
+          if (STUDENT_BEGIN.test(l)) {
+            const from = i; while (i < lines.length && !STUDENT_END.test(lines[i])) i++;
+            const body = lines.slice(from + 1, i).map(x => x.trim()).filter(Boolean);
+            out.push({ text: body.join('\n'), first: body[0] || '(empty block)', place });
+          } else if (CAP_ACTION_RE.test(l)) { while (i < lines.length && !CAP_ACTION_END_RE.test(lines[i])) i++;
+          } else if ((m = l.match(/\/\/ CAP:POSE seq=(\d+)(.*)/))) { poseUid = (m[2].match(/\bid=([A-Za-z0-9_]+)/) || [])[1] || 's' + m[1];
+          } else if (poseUid && (m = l.match(/^\s*Pose (\w+) = new Pose\(/))) { uidOfVar.set(m[1], poseUid); if (startUid == null) startUid = poseUid; poseUid = null;
+          } else if ((m = l.match(/PathChain (\w+) = follower\.pathBuilder/))) { chain = m[1];
+          } else if (chain && (m = l.match(/new BezierLine\(\w+, (\w+)\)/))) { chainEnd.set(chain, uidOfVar.get(m[1]));
+          } else if (/public void runOpMode\(/.test(l)) { place = 'init';
+          } else if (/^\s*waitForStart\(\);/.test(l)) { place = 'at:start';
+          } else if ((m = l.match(/^\s*follower\.followPath\((\w+),/)) && chainEnd.has(m[1])) { place = 'to:' + chainEnd.get(m[1]);
+          } else if (l === '        }' && place.startsWith('to:')) { place = 'at:' + place.slice(3);
+          } else if (l === '    }') place = 'class';
+        }
+        return out;
+      }
+      function placeName(place, list) {
+        if (place === 'class') return 'outside runOpMode()';
+        if (place === 'init') return 'before START';
+        const uid = place.slice(3), wp = uid === 'start' ? null : list.find(e => isWaypoint(e) && e.uid === uid);
+        return (place.startsWith('to:') ? 'while driving to ' : 'at ') + (uid === 'start' || wp ? waypointName(list, wp) : 'a pose that was deleted');
+      }
+      function comparePlaces(before, after) {
+        const pool = codePlaces(after), moves = [];
+        for (const b of codePlaces(before)) {
+          const k = pool.findIndex(a => a.text === b.text); if (k < 0) continue;
+          const a = pool.splice(k, 1)[0];
+          if (a.place !== b.place) moves.push({ first: b.first, from: b.place, to: a.place });
+        }
+        return moves;
+      }
+      // STUDENT-CODE blocks that would run somewhere else if the capture changed from list A to list B
+      function blockMoves(listA, listB) {
+        const live = liveCapture(); if (!live || !live.parsed || !/STUDENT-CODE-BEGIN/.test(live.src)) return [];
+        const p = curPkg(), save = list => mergeCapturedJava(live.src, list.map(e => ({ ...e })),
+          { className: live.parsed.meta.className || 'Capture', autoAim: !!p.files['AutoAim.java'], speed: capDefaultSpeed(), refreshActions: true, loadedSpeed });
+        try { const a = save(listA), b = save(listB); return a.ok && b.ok ? comparePlaces(a.text, b.text) : []; }
+        catch (err) { console.warn('capture: could not compare code places: ' + err); return []; }
+      }
+      // the robot stops at a pose when a button press or the end of the auto follows it
+      function stopsAt(list, wp) { const i = list.findIndex(e => e.id === wp.id); return i >= 0 && (i === list.length - 1 || list[i + 1].type === 'action'); }
+
+      // ---- undo: a copy of the whole list before every change, so any mix of adds, deletes and moves can be stepped back ----
+      const HISTORY_MAX = 30;
+      let history = [];   // { text, entries, selectedId }
       function showUndo(text) {
         const u = document.getElementById('cap-undo'); if (!u) return;
         u.hidden = !text;
         if (text) u.querySelector('span').textContent = text;
+        document.getElementById('cap-undo-btn').hidden = !history.length;
       }
-      // undo is only safe while the list order is unchanged: any insert/record drops it
-      function forgetUndo() { if (lastDelete) { lastDelete = null; showUndo(''); } }
-      function deleteCapEntry(id) {
+      function forgetHistory() { history = []; showUndo(''); }
+      function remember(text) {   // call BEFORE changing the list
+        // keep each press's current code with it, so undoing a delete brings back what the student had, not what was loaded
+        const live = liveCapture(), now = new Map(live && live.parsed ? live.parsed.entries.filter(e => e.type === 'action').map(e => [e.uid, e.code]) : []);
+        for (const e of entries) if (e.type === 'action' && now.has(e.uid)) e.code = now.get(e.uid);
+        history.push({ text, entries: entries.map(e => ({ ...e })), selectedId });
+        if (history.length > HISTORY_MAX) history.shift();
+        showUndo(text);
+      }
+      function undoLast() {
+        const h = history.pop(); if (!h) return;
+        dragState = null;
+        showEntries(h.entries); selectEntry(h.selectedId, true);
+        showUndo('Undone: ' + h.text.split(/(?<=\.) /)[0]);
+      }
+
+      // ---- delete a pose / button press (× in its row, or the Delete key on the selection) ----
+      // Asks only when the student's code is involved: before removing any, and before making any run somewhere else.
+      async function deleteCapEntry(id) {
         const r = removeCapEntry(entries, id); if (!r) return;
-        const label = r.removed.type === 'pose'
-          ? 'pose ' + (entries.filter(e => e.type === 'pose').indexOf(r.removed) + 1)
-          : 'button ' + r.removed.action + ' press';
-        if (r.removed.type === 'action' && r.removed.code && r.removed.code !== actionPlaceholder(r.removed.action).join('\n')
-            && !confirm('This button press has your code in it:\n\n' + r.removed.code.trim().slice(0, 400)
-              + '\n\nDelete it anyway? (Ctrl+Z puts it back. If you Save after deleting, Save will list this code as removed.)')) return;
-        const rec = poseObjs.get(id);
-        if (rec) {
-          capGroup.remove(rec.mesh); capGroup.remove(rec.rotArrowA); capGroup.remove(rec.rotArrowB);
-          capGroup.remove(rec.rotArc); rec.rotArc.geometry.dispose(); poseObjs.delete(id);
+        const live = liveCapture(), gone = r.removed, i = r.index;
+        const wp = waypointBefore(entries, i), prev = waypointBefore(entries, i - 1);
+        const movesHtml = (moves, head) => warnListHtml(head, moves.map(m => m.first + '\n     runs ' + placeName(m.to, entries) + ' (now: ' + placeName(m.from, entries) + ')'));
+        const codeHtml = (head, presses) => { const L = presses.flatMap(e => ['Button ' + e.action + ':', ...pressCode(live, e).code.split('\n')]); return L.length ? '<p>' + head + '</p><pre class="cap-warn-pre">' + L.map(escHtml).join('\n') + '</pre>' : ''; };
+        const apply = (list, text) => {
+          remember(text);
+          entries = list; if (!entries.some(e => e.id === selectedId)) selectedId = null;
+          showEntries(entries);
+          showUndo(text);
+        };
+        const where = waypointName(entries, wp);
+        if (gone.type === 'action') {
+          const mine = pressCode(live, gone).code, moves = blockMoves(entries, r.list);
+          const through = wp && stopsAt(entries, wp) && !stopsAt(r.list, wp);
+          if (mine || moves.length) {
+            const html = (mine ? codeHtml('This press has your code in it. <b>It will be removed</b>:', [gone]) : '')
+              + movesHtml(moves, 'These STUDENT-CODE blocks stay in the file, but <b>will run somewhere else</b>:')
+              + (through ? '<p>The robot will also drive through ' + where + ' instead of stopping there.</p>' : '')
+              + '<p class="cap-warn-tip">To keep the stop but not the code, Cancel, click GO2CODE and clear the lines there. After deleting, Undo (Ctrl+Z) puts the press and its code back.</p>';
+            if (await askCapWarn('Delete button ' + gone.action + ' at ' + where + '?', html,
+              [{ choice: 'cancel', label: 'Cancel' }, { choice: 'go', label: 'Delete press', cls: 'cap-warn-danger' }]) !== 'go') return;
+            if (!entries.includes(gone)) return;
+          }
+          apply(r.list, 'Deleted button ' + gone.action + '.' + (through ? ' The robot now drives through ' + where + '.' : ''));
+          return;
         }
-        entries = r.list;
-        lastDelete = { removed: r.removed, index: r.index, reanchored: r.reanchored };
-        if (selectedId === id) selectedId = null;
-        rebuildPath(); renderCapList();
-        showUndo('Deleted ' + label + '.');
-      }
-      function undoDelete() {
-        const d = lastDelete; if (!d) return;
-        lastDelete = null;
-        entries.splice(Math.min(d.index, entries.length), 0, d.removed);
-        entries = entries.map(e => d.reanchored.includes(e.id) ? Object.assign({}, e, { anchorId: d.removed.id }) : e);
-        if (isWaypoint(d.removed)) createPoseVisual(d.removed);
-        rebuildPath(); renderCapList(); selectEntry(d.removed.id, true);
-        showUndo('');
+        // a pose: the presses made there move to the waypoint before it, unless the student says otherwise
+        const presses = []; for (let j = i + 1; j < entries.length && entries[j].type === 'action'; j++) presses.push(entries[j]);
+        const coded = presses.filter(e => pressCode(live, e).code), to = waypointName(entries, prev);
+        const without = r.list.filter(e => !presses.some(q => q.id === e.id));
+        const movesA = blockMoves(entries, r.list), movesB = presses.length ? blockMoves(entries, without) : [];
+        let list = r.list, tail = presses.length ? ' Its button press' + (presses.length > 1 ? 'es' : '') + ' moved to ' + to + '.' : '';
+        if (coded.length || movesA.length) {
+          const same = JSON.stringify(movesA) === JSON.stringify(movesB);
+          const html = (coded.length ? codeHtml('Your code runs at this pose:', coded)
+              + '<p><b>Move code to ' + to + '</b> keeps it, but the robot will run it there instead. Check that it still makes sense: a shot from ' + to + ' may miss.</p>' : '')
+            + movesHtml(movesA, 'These STUDENT-CODE blocks stay in the file, but <b>will run somewhere else</b>' + (coded.length && !same ? ' if you move the code' : '') + ':')
+            + (coded.length && !same ? movesHtml(movesB, 'If you delete the code too, these STUDENT-CODE blocks will run somewhere else:') : '')
+            + '<p class="cap-warn-tip">Undo (Ctrl+Z) puts the pose, its button presses and their code back.</p>';
+          const choice = await askCapWarn('Delete ' + where + '?', html, coded.length
+            ? [{ choice: 'cancel', label: 'Cancel' }, { choice: 'move', label: 'Move code to ' + to }, { choice: 'both', label: 'Delete the code too', cls: 'cap-warn-danger' }]
+            : [{ choice: 'cancel', label: 'Cancel' }, { choice: 'move', label: 'Delete pose', cls: 'cap-warn-danger' }]);
+          if (choice === 'cancel') return;
+          if (!entries.includes(gone)) return;
+          if (choice === 'both') { list = without; tail = ' Its button press' + (presses.length > 1 ? 'es' : '') + ' and code were deleted too.'; }
+        }
+        apply(list, 'Deleted ' + where + '.' + tail);
       }
       const typingIn = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || (t.closest && t.closest('.cm-editor')));
       window.addEventListener('keydown', e => {
         if (typingIn(e.target)) return;
-        const overlayOpen = [...document.querySelectorAll('.cap-help-overlay')].some(o => !o.hidden);
+        const overlayOpen = capOverlayOpen();
         const panel = document.getElementById('panel-capture');
         if (overlayOpen || !(panel && panel.classList.contains('open'))) return;
         if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId != null && entries.some(x => x.id === selectedId && x.type !== 'init')) {
           e.preventDefault(); deleteCapEntry(selectedId);
-        } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && lastDelete) {
-          e.preventDefault(); undoDelete();
-        }
+        } else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && history.length) {
+          e.preventDefault(); undoLast();
+        } else if (e.key === 'Escape' && selectedId != null) selectEntry(null);
       });
       if (capListEl) capListEl.addEventListener('click', e => {
-        const b = e.target.closest('.cap-del'); if (!b) return;
-        const row = b.closest('.cap-row'); if (row && row.dataset.id) deleteCapEntry(parseInt(row.dataset.id, 10));
+        const b = e.target.closest('.cap-del, .cap-go'); if (!b) return;
+        const row = b.closest('.cap-row'); if (!row || !row.dataset.id) return;
+        if (b.classList.contains('cap-go')) goToCode(parseInt(row.dataset.id, 10)); else deleteCapEntry(parseInt(row.dataset.id, 10));
       });
-      { const ub = document.getElementById('cap-undo-btn'); if (ub) ub.addEventListener('click', undoDelete); }
+      { const ub = document.getElementById('cap-undo-btn'); if (ub) ub.addEventListener('click', undoLast); }
       // clicking (or tabbing into) a row selects that pose/action in the field
       const selectFromRow = e => { if (e.target.closest('.cap-del')) return; const row = e.target.closest('.cap-row'); if (row && row.dataset.id) selectEntry(parseInt(row.dataset.id, 10), false); };
       if (capListEl) { capListEl.addEventListener('click', selectFromRow); capListEl.addEventListener('focusin', selectFromRow); }
       if (capListEl) capListEl.addEventListener('change', e => {
         const row = e.target.closest('.cap-row'); if (!row || !row.dataset.id) return;
         const entry = entries.find(x => x.id === parseInt(row.dataset.id, 10) && isWaypoint(x)); if (!entry) return;
+        remember('Changed ' + waypointName(entries, entry) + '.');
         if (e.target.classList.contains('cap-s')) {
           const sp = cleanSpeed(e.target.value);
           if (sp == null) delete entry.speed; else entry.speed = sp;
@@ -7867,6 +8065,7 @@
           beginBtn.textContent = on ? 'STOP' : 'START';
           beginBtn.classList.toggle('capturing', on);
         }
+        showNextPress();
       }
       if (beginBtn) beginBtn.addEventListener('click', () => {
         if (captureMode) { setCapturing(false); return; }   // stop; keep the recorded/loaded capture intact
@@ -8444,9 +8643,12 @@
             const btn = e.target.closest('[data-choice]');
             const choice = btn ? btn.dataset.choice : (e.target === ov ? 'cancel' : null);
             if (!choice) return;
-            ov.hidden = true; ov.removeEventListener('click', onClick); resolve(choice);
+            done(choice);
           };
-          ov.addEventListener('click', onClick);
+          const onKey = e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); done('cancel'); } };
+          const done = choice => { ov.hidden = true; ov.removeEventListener('click', onClick); ov.removeEventListener('keydown', onKey); resolve(choice); };
+          ov.addEventListener('click', onClick); ov.addEventListener('keydown', onKey);
+          const c = ov.querySelector('.cap-warn-btns [data-choice="cancel"]'); if (c) c.focus();   // the safe choice is the default
         });
       }
       function warnListHtml(head, items, max) {
@@ -8497,12 +8699,16 @@
           : { ok: true, text: generateJava(cls, entries, { autoAim, speed }), lost: [], changed: [], moved: [], fresh: true };
 
         const existing = p.files[name + '.java'];
+        // code that keeps its line but now runs at another pose (its path was split or joined) is easy to miss: say so
+        const movedHtml = (was, now) => typeof was !== 'string' || !now.ok ? '' : warnListHtml('These STUDENT-CODE blocks will <b>run somewhere else</b> because the path changed:',
+          comparePlaces(was.replace(/\r\n?/g, '\n'), now.text).map(m => m.first + '\n     runs ' + placeName(m.to, entries) + ' (was: ' + placeName(m.from, entries) + ')'));
         // Saving a loaded auto under a NEW name (a variation): build the copy from the file it was loaded from, so its
         // STUDENT-CODE blocks, extra imports, FollowerConstants tuning and playbook answers come along. The original is untouched.
         const source = !(typeof existing === 'string' && existing.trim()) && loadedFrom && loadedFrom !== name + '.java'
           && typeof p.files[loadedFrom] === 'string' && /CAP:FILE version=\d/.test(p.files[loadedFrom]) ? p.files[loadedFrom] : null;
         let result = source ? build(name, source, true) : build(name, existing);
-        if (source && (!result.ok || result.lost.length || result.changed.length || result.moved.length)) {
+        const copyMoves = source ? movedHtml(source, result) : '';
+        if (source && (!result.ok || result.lost.length || result.changed.length || result.moved.length || copyMoves)) {
           const src = escHtml(loadedFrom), dst = escHtml(name) + '.java';
           const html = !result.ok
             ? '<p>The code in <code>' + src + '</code> can\'t be copied into <code>' + dst + '</code> automatically:</p><p class="cap-warn-why">' + escHtml(result.reason)
@@ -8510,7 +8716,7 @@
             : '<p>Making <code>' + dst + '</code> as a copy of <code>' + src + '</code> (which is not changed).</p>'
               + warnListHtml('These lines in <code>' + src + '</code> are <b>outside any STUDENT-CODE block</b> and won\'t be in the copy:', result.lost)
               + warnListHtml('These generated lines were <b>edited by hand</b> and go back to what the tool writes in the copy:', result.changed)
-              + warnListHtml('These STUDENT-CODE blocks lost the line they followed and are placed at the nearest earlier line &mdash; check them after saving:', result.moved);
+              + warnListHtml('These STUDENT-CODE blocks lost the line they followed and are placed at the nearest earlier line &mdash; check them after saving:', result.moved) + copyMoves;
           const choice = await askCapWarn('Save "' + name + '.java" as a copy?', html,
             [{ choice: 'cancel', label: 'Cancel' }, { choice: 'go', label: result.ok ? 'Save copy' : 'Save without it', cls: 'cap-warn-danger' }]);
           if (choice !== 'go') return false;
@@ -8518,20 +8724,20 @@
         }
         if (typeof existing === 'string' && existing.trim()) {
           const captured = /CAP:FILE version=\d/.test(existing);
-          let html = '';
+          let html = '', moves = '';
           if (!captured) html = '<p><code>' + escHtml(name) + '.java</code> was not made by Path Capture. Saving <b>replaces the whole file</b>.</p>';
           else if (!result.ok) html = '<p>Your code in <code>' + escHtml(name) + '.java</code> can\'t be kept automatically:</p><p class="cap-warn-why">' + escHtml(result.reason)
             + '</p><p>Fix that in the editor and Save again, or choose an option below (<b>Save anyway</b> replaces the whole file).</p>';
           else {
             html = warnListHtml('These lines are <b>outside any STUDENT-CODE block</b> and would be removed:', result.lost)
               + warnListHtml('These generated lines were <b>edited by hand</b> and would go back to what the tool writes:', result.changed)
-              + warnListHtml('These STUDENT-CODE blocks lost the line they followed and will be placed at the nearest earlier line &mdash; check them after saving:', result.moved);
+              + warnListHtml('These STUDENT-CODE blocks lost the line they followed and will be placed at the nearest earlier line &mdash; check them after saving:', result.moved) + (moves = movedHtml(existing, result));
             if (html) html += '<p class="cap-warn-tip">To keep code, Cancel and wrap it in <code>// STUDENT-CODE-BEGIN</code> &hellip; <code>// STUDENT-CODE-END</code> (see the top of the file), then Save again.</p>';
             else if (loadedFrom !== name + '.java') html = '<p><code>' + escHtml(name) + '.java</code> already exists. Its path will be replaced by this capture'
               + (result.blocks ? '; its ' + result.blocks + ' STUDENT-CODE block(s) are kept.' : '.') + '</p>';
           }
           if (html) {
-            const choice = await askCapWarn(captured && result.ok && (result.lost.length || result.changed.length || result.moved.length)
+            const choice = await askCapWarn(captured && result.ok && (result.lost.length || result.changed.length || result.moved.length || moves)
               ? 'Save would change your code' : 'Save "' + name + '.java"?', html);
             if (choice === 'cancel') return false;
             if (choice === 'saveas') {
@@ -8551,6 +8757,7 @@
         loadedFrom = name + '.java'; loadedSpeed = speed;
         saveStore();
         renderAll();
+        renderCapList();   // new presses are in the file now: GO2CODE works for them
         refreshCapLoadOptions();
         if (!quiet) alert('Saved "' + name + '.java" to package "' + store.current + '".');
         return true;
@@ -8635,15 +8842,17 @@
 
       // swap the live entries/visuals for a freshly parsed set (used by the "Load Capture" button)
       function loadEntries(newEntries, newNextId) {
+        nextId = newNextId; selectedId = null;
+        forgetHistory();
+        showEntries(newEntries);
+      }
+      function showEntries(list) {
         for (const rec of poseObjs.values()) {
           capGroup.remove(rec.mesh); capGroup.remove(rec.rotArrowA); capGroup.remove(rec.rotArrowB);
           capGroup.remove(rec.rotArc); rec.rotArc.geometry.dispose();
         }
         poseObjs.clear();
-        entries = newEntries;
-        nextId = newNextId;
-        selectedId = null;
-        lastDelete = null; showUndo('');
+        entries = list;
         for (const e of entries) if (isWaypoint(e)) createPoseVisual(e);
         rebuildPath();
         renderCapList();
@@ -8679,8 +8888,9 @@
         const result = parseCapturedJava(p.files[fname]);
         if (!result.ok) { alert('Can\'t open "' + fname + '" for editing:\n\n' + result.reason); return; }
         setCapDefaultSpeed(result.meta.speed);   // before the list renders, so the grey speed placeholders show it
+        loadedFrom = fname;   // before the list renders: GO2CODE looks the presses up in this file
         loadEntries(result.entries, result.nextId);
-        loadedFrom = fname; loadedSpeed = cleanSpeed(result.meta.speed) || SPEED_DEFAULT;
+        loadedSpeed = cleanSpeed(result.meta.speed) || SPEED_DEFAULT;
         setCapturing(true);
         const nameInput = document.getElementById('cap-name');
         if (nameInput) nameInput.value = fname.replace(/\.java$/, '');
